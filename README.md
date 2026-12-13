@@ -63,12 +63,14 @@ lumispot/
 - The index is rebuilt automatically when it is older than a few hours, or
   from the tray menu.
 
-## Roadmap
+## Roadmap - upcoming features
 
 - [ ] Fuzzy matching (typos, initials)
 - [ ] Settings window (custom excludes, theme)
 - [ ] Real-time index updates via the NTFS USN journal
 - [ ] Rust rewrite for the indexer
+- [ ] Finding the files in larger size
+- [ ] Now can directly search the internet 
 
 ## License
 
