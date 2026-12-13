@@ -57,7 +57,7 @@ BADGE_COLORS = {
     "env": ("#ECD53F", "#232323"),
 }
 
-from winspot.ui.shell_icons import uwp_icon
+from lumen.ui.shell_icons import uwp_icon
 
 ICON_SIZE = 32
 

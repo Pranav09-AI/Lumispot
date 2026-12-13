@@ -12,10 +12,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from winspot.config import MAX_RESULTS
-from winspot.core.db import IndexDB
-from winspot.core.launcher import open_path
-from winspot.ui.icons import IconProvider
+from lumen.config import MAX_RESULTS
+from lumen.core.db import IndexDB
+from lumen.core.launcher import open_path
+from lumen.ui.icons import IconProvider
 
 STYLE = """
 #container {
@@ -61,7 +61,7 @@ class SpotlightWindow(QWidget):
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool,
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setWindowTitle("Winspot")
+        self.setWindowTitle("Lumen")
         self.db = db
         self.icons = IconProvider()
         self.resize(680, 430)

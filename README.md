@@ -1,4 +1,4 @@
-# Winspot
+# Lumen
 
 A Spotlight-style launcher and instant file search for Windows.
 
@@ -8,7 +8,7 @@ and installed apps on your whole drive - without waiting for Windows search.
 ## Why
 
 Windows search is slow: it either walks your folders one by one or depends on
-a half-broken background indexer. Winspot keeps its own index in SQLite and
+a half-broken background indexer. Lumen keeps its own index in SQLite and
 answers queries in milliseconds.
 
 ## Features
@@ -23,8 +23,8 @@ answers queries in milliseconds.
 ## Install (from source)
 
 ```powershell
-git clone https://github.com/<your-username>/winspot.git
-cd winspot
+git clone https://github.com/<your-username>/lumen.git
+cd lumen
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe main.py
@@ -34,16 +34,16 @@ python -m venv .venv
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\pyinstaller.exe --noconsole --name Winspot main.py
+.venv\Scripts\pyinstaller.exe --noconsole --name Lumen main.py
 ```
 
-The app lands in `dist\Winspot\Winspot.exe`.
+The app lands in `dist\Lumen\Lumen.exe`.
 
 ## How it works
 
 ```
 main.py                 tray icon, hotkey, wiring
-winspot/
+lumen/
 ├── config.py           paths, exclusions, settings
 ├── ui/spotlight.py     the floating search window
 └── core/

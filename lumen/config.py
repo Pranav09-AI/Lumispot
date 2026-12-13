@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-APP_NAME = "Winspot"
+APP_NAME = "Lumen"
 
 # Where the search index lives (kept out of the repo on purpose).
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
