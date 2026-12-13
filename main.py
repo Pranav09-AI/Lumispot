@@ -1,17 +1,18 @@
-"""Lumen entry point: tray icon, global hotkey, search window, indexer."""
+"""Lumispot entry point: tray icon, global hotkey, search window, indexer."""
 
 import ctypes
 import sys
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from lumen.config import DB_PATH, RESCAN_AFTER_HOURS
-from lumen.core.db import IndexDB
-from lumen.core.indexer import IndexWorker, fixed_drives
-from lumen.ui.spotlight import SpotlightWindow
+from lumispot.config import DB_PATH, RESCAN_AFTER_HOURS
+from lumispot.core.db import IndexDB
+from lumispot.core.indexer import IndexWorker, fixed_drives
+from lumispot.ui.branding import draw_logo
+from lumispot.ui.spotlight import SpotlightWindow
 
 WM_HOTKEY = 0x0312
 MOD_ALT = 0x0001
@@ -37,32 +38,22 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 
 
 def make_icon() -> QIcon:
-    """Draw a simple magnifier icon so the app needs no image assets."""
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.transparent)
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(QColor("#ffffff"), 6)
-    pen.setCapStyle(Qt.RoundCap)
-    painter.setPen(pen)
-    painter.drawEllipse(10, 10, 30, 30)
-    painter.drawLine(37, 37, 54, 54)
-    painter.end()
-    return QIcon(pm)
+    """The app logo, rendered at tray size."""
+    return QIcon(QPixmap.fromImage(draw_logo(64)))
 
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("Lumen")
+    app.setApplicationName("Lumispot")
     app.setQuitOnLastWindowClosed(False)
 
     db = IndexDB(DB_PATH)
     window = SpotlightWindow(db)
 
     tray = QSystemTrayIcon(make_icon(), app)
-    tray.setToolTip("Lumen - Alt+Space to search")
+    tray.setToolTip("Lumispot - Alt+Space to search")
     menu = QMenu()
-    show_action: QAction = menu.addAction("Show Lumen (Alt+Space)")
+    show_action: QAction = menu.addAction("Show Lumispot (Alt+Space)")
     rebuild_action: QAction = menu.addAction("Rebuild index")
     menu.addSeparator()
     quit_action: QAction = menu.addAction("Quit")
@@ -77,8 +68,8 @@ def main() -> int:
     )
     if not registered:
         tray.showMessage(
-            "Lumen",
-            "Alt+Space is already used by another app - open Lumen from the tray instead.",
+            "Lumispot",
+            "Alt+Space is already used by another app - open Lumispot from the tray instead.",
         )
 
     # Indexing ------------------------------------------------------------
@@ -90,10 +81,10 @@ def main() -> int:
             return
         worker = IndexWorker(db, fixed_drives())
         worker.progress.connect(
-            lambda n: tray.setToolTip(f"Lumen - indexing\u2026 {n:,} items")
+            lambda n: tray.setToolTip(f"Lumispot - indexing\u2026 {n:,} items")
         )
         worker.finished_scan.connect(
-            lambda n: tray.setToolTip(f"Lumen - {n:,} items indexed")
+            lambda n: tray.setToolTip(f"Lumispot - {n:,} items indexed")
         )
         worker.start()
         workers["current"] = worker

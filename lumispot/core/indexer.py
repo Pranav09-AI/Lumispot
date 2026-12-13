@@ -7,8 +7,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from lumen.config import EXCLUDED_DIR_NAMES
-from lumen.core.db import IndexDB
+from lumispot.config import EXCLUDED_DIR_NAMES
+from lumispot.core.db import IndexDB
 
 FILE_ATTRIBUTE_HIDDEN = 0x2
 FILE_ATTRIBUTE_SYSTEM = 0x4

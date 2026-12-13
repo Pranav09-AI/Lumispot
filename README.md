@@ -1,4 +1,8 @@
-# Lumen
+<p align="center">
+  <img src="assets/logo.png" width="120" alt="Lumispot logo">
+</p>
+
+# Lumispot
 
 A Spotlight-style launcher and instant file search for Windows.
 
@@ -8,7 +12,7 @@ and installed apps on your whole drive - without waiting for Windows search.
 ## Why
 
 Windows search is slow: it either walks your folders one by one or depends on
-a half-broken background indexer. Lumen keeps its own index in SQLite and
+a half-broken background indexer. Lumispot keeps its own index in SQLite and
 answers queries in milliseconds.
 
 ## Features
@@ -23,8 +27,8 @@ answers queries in milliseconds.
 ## Install (from source)
 
 ```powershell
-git clone https://github.com/<your-username>/lumen.git
-cd lumen
+git clone https://github.com/<your-username>/lumispot.git
+cd lumispot
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe main.py
@@ -34,16 +38,16 @@ python -m venv .venv
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\pyinstaller.exe --noconsole --name Lumen main.py
+.venv\Scripts\pyinstaller.exe --noconsole --name Lumispot main.py
 ```
 
-The app lands in `dist\Lumen\Lumen.exe`.
+The app lands in `dist\Lumispot\Lumispot.exe`.
 
 ## How it works
 
 ```
 main.py                 tray icon, hotkey, wiring
-lumen/
+lumispot/
 ├── config.py           paths, exclusions, settings
 ├── ui/spotlight.py     the floating search window
 └── core/

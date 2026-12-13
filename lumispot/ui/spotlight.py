@@ -12,10 +12,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lumen.config import MAX_RESULTS
-from lumen.core.db import IndexDB
-from lumen.core.launcher import open_path
-from lumen.ui.icons import IconProvider
+from lumispot.config import MAX_RESULTS
+from lumispot.core.db import IndexDB
+from lumispot.core.launcher import open_path
+from lumispot.ui.icons import IconProvider
 
 STYLE = """
 #container {
@@ -61,7 +61,7 @@ class SpotlightWindow(QWidget):
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool,
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setWindowTitle("Lumen")
+        self.setWindowTitle("Lumispot")
         self.db = db
         self.icons = IconProvider()
         self.resize(680, 430)

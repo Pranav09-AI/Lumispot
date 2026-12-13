@@ -57,7 +57,7 @@ BADGE_COLORS = {
     "env": ("#ECD53F", "#232323"),
 }
 
-from lumen.ui.shell_icons import uwp_icon
+from lumispot.ui.shell_icons import uwp_icon
 
 ICON_SIZE = 32
 
