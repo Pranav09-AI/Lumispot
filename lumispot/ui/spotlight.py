@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 from lumispot.config import MAX_RESULTS
 from lumispot.core.db import IndexDB
 from lumispot.core.launcher import open_path
-from lumispot.ui.acrylic import enable_acrylic, set_rounded_region
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
 
@@ -24,13 +23,13 @@ WINDOW_WIDTH = 640
 COLLAPSED_HEIGHT = 60
 EXPANDED_HEIGHT = 420
 ANIMATION_MS = 180
-CARD_RADIUS = 28  # keep in sync with #container in STYLE
+PILL_RADIUS = 30  # half of COLLAPSED_HEIGHT = full pill
 
 STYLE = """
 #container {
-    background-color: rgba(18, 18, 24, 0.55);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 28px;
+    background-color: rgba(28, 28, 32, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 30px;
 }
 QLineEdit {
     background: transparent;
@@ -80,7 +79,6 @@ class SpotlightWindow(QWidget):
         self.icons = IconProvider()
         self._expanded = False
         self._height = COLLAPSED_HEIGHT
-        self._acrylic_applied = False
         self.setFixedWidth(WINDOW_WIDTH)
         self.setFixedHeight(COLLAPSED_HEIGHT)
         self._build_ui()
@@ -213,22 +211,6 @@ class SpotlightWindow(QWidget):
         self.activateWindow()
         self.search.setFocus()
         self.search.selectAll()
-
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        if not self._acrylic_applied:
-            self._acrylic_applied = enable_acrylic(int(self.winId()))
-            self._apply_rounded_region()
-        super().showEvent(event)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        self._apply_rounded_region()
-        super().resizeEvent(event)
-
-    def _apply_rounded_region(self) -> None:
-        if self._acrylic_applied:
-            set_rounded_region(
-                int(self.winId()), self.width(), self.height(), CARD_RADIUS
-            )
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.search.clear()
