@@ -29,7 +29,7 @@ STYLE = """
 #container {
     background-color: rgba(18, 18, 24, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 18px;
+    border-radius: 28px;
 }
 QLineEdit {
     background: transparent;
