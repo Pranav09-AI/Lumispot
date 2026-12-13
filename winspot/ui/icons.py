@@ -1,0 +1,144 @@
+"""Per-result icons: native system icons + colored badges for code files."""
+
+import os
+
+from PySide6.QtCore import QFileInfo, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QFileIconProvider
+
+# extension -> (background, text)
+BADGE_COLORS = {
+    "py": ("#3776AB", "#FFD43B"),
+    "ipynb": ("#F37626", "#FFFFFF"),
+    "java": ("#E76F00", "#FFFFFF"),
+    "jar": ("#E76F00", "#FFFFFF"),
+    "js": ("#F7DF1E", "#323330"),
+    "mjs": ("#F7DF1E", "#323330"),
+    "cjs": ("#F7DF1E", "#323330"),
+    "jsx": ("#61DAFB", "#232323"),
+    "ts": ("#3178C6", "#FFFFFF"),
+    "tsx": ("#3178C6", "#FFFFFF"),
+    "rs": ("#CE422B", "#FFFFFF"),
+    "go": ("#00ADD8", "#FFFFFF"),
+    "c": ("#659AD2", "#FFFFFF"),
+    "h": ("#659AD2", "#FFFFFF"),
+    "cpp": ("#00599C", "#FFFFFF"),
+    "cc": ("#00599C", "#FFFFFF"),
+    "hpp": ("#00599C", "#FFFFFF"),
+    "cs": ("#512BD4", "#FFFFFF"),
+    "html": ("#E34F26", "#FFFFFF"),
+    "htm": ("#E34F26", "#FFFFFF"),
+    "css": ("#1572B6", "#FFFFFF"),
+    "scss": ("#CC6699", "#FFFFFF"),
+    "json": ("#292929", "#F7DF1E"),
+    "md": ("#1F2328", "#FFFFFF"),
+    "sql": ("#E48E00", "#FFFFFF"),
+    "sh": ("#4EAA25", "#FFFFFF"),
+    "ps1": ("#012456", "#FFFFFF"),
+    "bat": ("#C1F12E", "#000000"),
+    "cmd": ("#C1F12E", "#000000"),
+    "yml": ("#CB171E", "#FFFFFF"),
+    "yaml": ("#CB171E", "#FFFFFF"),
+    "toml": ("#9C4221", "#FFFFFF"),
+    "xml": ("#8CB743", "#000000"),
+    "rb": ("#CC342D", "#FFFFFF"),
+    "php": ("#777BB4", "#FFFFFF"),
+    "swift": ("#F05138", "#FFFFFF"),
+    "kt": ("#7F52FF", "#FFFFFF"),
+    "lua": ("#2C2D72", "#FFFFFF"),
+    "r": ("#276DC3", "#FFFFFF"),
+    "dart": ("#0175C2", "#FFFFFF"),
+    "vue": ("#41B883", "#FFFFFF"),
+    "svelte": ("#FF3E00", "#FFFFFF"),
+    "txt": ("#6E7681", "#FFFFFF"),
+    "log": ("#6E7681", "#FFFFFF"),
+    "ini": ("#6E7681", "#FFFFFF"),
+    "cfg": ("#6E7681", "#FFFFFF"),
+    "env": ("#ECD53F", "#232323"),
+}
+
+ICON_SIZE = 32
+
+
+class IconProvider:
+    """Creates and caches the icon shown next to each search result."""
+
+    def __init__(self) -> None:
+        self._system = QFileIconProvider()
+        self._cache: dict[str, QIcon] = {}
+
+    def for_result(self, path: str, kind: str) -> QIcon:
+        if kind == "app":
+            return self._app_icon(path)
+        if kind == "folder":
+            return self._folder_icon()
+        return self._file_icon(path)
+
+    # -- apps ---------------------------------------------------------------
+    def _app_icon(self, path: str) -> QIcon:
+        if path.startswith("shell:AppsFolder\\"):
+            key = "app:uwp"
+            if key not in self._cache:
+                self._cache[key] = self._uwp_badge()
+            return self._cache[key]
+        key = f"app:{path}"
+        if key not in self._cache:
+            self._cache[key] = self._system.icon(QFileInfo(path))
+        return self._cache[key]
+
+    def _uwp_badge(self) -> QIcon:
+        pm = QPixmap(ICON_SIZE, ICON_SIZE)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#0078D4"))
+        p.drawRoundedRect(QRectF(1, 1, ICON_SIZE - 2, ICON_SIZE - 2), 7, 7)
+        p.setBrush(QColor("#FFFFFF"))
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            p.drawRect(QRectF(8 + dx * 9, 8 + dy * 9, 7, 7))
+        p.end()
+        return QIcon(pm)
+
+    # -- folders ------------------------------------------------------------
+    def _folder_icon(self) -> QIcon:
+        key = "folder"
+        if key not in self._cache:
+            probe = os.environ.get("USERPROFILE", "C:\\")
+            self._cache[key] = self._system.icon(QFileInfo(probe))
+        return self._cache[key]
+
+    # -- files --------------------------------------------------------------
+    def _file_icon(self, path: str) -> QIcon:
+        name = path.rsplit("\\", 1)[-1]
+        parts = name.rsplit(".", 1)
+        ext = parts[1].lower() if len(parts) == 2 else ""
+
+        if ext in BADGE_COLORS:
+            key = f"badge:{ext}"
+            if key not in self._cache:
+                bg, fg = BADGE_COLORS[ext]
+                self._cache[key] = self._badge(ext, bg, fg)
+            return self._cache[key]
+
+        key = f"sys:{ext}"
+        if key not in self._cache:
+            self._cache[key] = self._system.icon(QFileInfo(path))
+        return self._cache[key]
+
+    def _badge(self, text: str, bg: str, fg: str) -> QIcon:
+        pm = QPixmap(ICON_SIZE, ICON_SIZE)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(bg))
+        p.drawRoundedRect(QRectF(1, 1, ICON_SIZE - 2, ICON_SIZE - 2), 7, 7)
+        font = QFont("Segoe UI")
+        font.setBold(True)
+        font.setPixelSize(15 if len(text) <= 2 else 10)
+        p.setFont(font)
+        p.setPen(QColor(fg))
+        p.drawText(pm.rect(), Qt.AlignCenter, text)
+        p.end()
+        return QIcon(pm)

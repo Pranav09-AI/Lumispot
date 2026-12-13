@@ -1,6 +1,6 @@
 """The floating Spotlight-style search window."""
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QFrame,
@@ -15,8 +15,7 @@ from PySide6.QtWidgets import (
 from winspot.config import MAX_RESULTS
 from winspot.core.db import IndexDB
 from winspot.core.launcher import open_path
-
-KIND_PREFIX = {"folder": "\U0001F4C1", "app": "\U0001F680", "file": "\U0001F4C4"}
+from winspot.ui.icons import IconProvider
 
 STYLE = """
 #container {
@@ -64,6 +63,7 @@ class SpotlightWindow(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Winspot")
         self.db = db
+        self.icons = IconProvider()
         self.resize(680, 430)
         self._build_ui()
 
@@ -87,6 +87,7 @@ class SpotlightWindow(QWidget):
         lay.addWidget(self.search)
 
         self.list = QListWidget(self.frame)
+        self.list.setIconSize(QSize(18, 18))
         self.list.itemActivated.connect(self._open_item)
         self.list.currentItemChanged.connect(self._on_current_changed)
         lay.addWidget(self.list, 1)
@@ -130,7 +131,8 @@ class SpotlightWindow(QWidget):
         if not text.strip():
             return
         for path, name, kind in self.db.search(text, MAX_RESULTS):
-            item = QListWidgetItem(f"{KIND_PREFIX.get(kind, '')}  {name}")
+            item = QListWidgetItem(name)
+            item.setIcon(self.icons.for_result(path, kind))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.list.addItem(item)
