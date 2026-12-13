@@ -1,0 +1,15 @@
+# Byte-compiled / build output
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
+
+# Virtual environments
+.venv/
+venv/
+
+# Local index / data
+*.db
+*.db-wal
+*.db-shm
