@@ -1,7 +1,7 @@
 """The floating Spotlight-style search window."""
 
 from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QVariantAnimation
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -17,36 +17,37 @@ from lumispot.config import MAX_RESULTS
 from lumispot.core.db import IndexDB
 from lumispot.core.launcher import open_path
 from lumispot.ui.acrylic import enable_acrylic
+from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
 
-WINDOW_WIDTH = 680
-COLLAPSED_HEIGHT = 74
-EXPANDED_HEIGHT = 430
+WINDOW_WIDTH = 640
+COLLAPSED_HEIGHT = 60
+EXPANDED_HEIGHT = 420
 ANIMATION_MS = 180
 
 STYLE = """
 #container {
     background-color: rgba(18, 18, 24, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 16px;
+    border-radius: 18px;
 }
 QLineEdit {
     background: transparent;
     border: none;
     color: #f2f2f7;
-    font-size: 21px;
-    padding: 10px 8px;
+    font-size: 18px;
+    padding: 6px 4px;
     selection-background-color: rgba(10, 132, 255, 0.6);
 }
 QListWidget {
     background: transparent;
     border: none;
     color: #e5e5ea;
-    font-size: 14px;
+    font-size: 13px;
     outline: none;
 }
 QListWidget::item {
-    padding: 7px 10px;
+    padding: 6px 10px;
     border-radius: 8px;
 }
 QListWidget::item:selected {
@@ -98,7 +99,11 @@ class SpotlightWindow(QWidget):
         lay.setSpacing(6)
 
         self.search = QLineEdit(self.frame)
-        self.search.setPlaceholderText("Search files, folders, apps\u2026")
+        self.search.setPlaceholderText("Lumispot search\u2026")
+        logo = QPixmap.fromImage(draw_logo(64)).scaled(
+            20, 20, Qt.KeepAspectRatio, Qt.SmoothTransformation
+        )
+        self.search.addAction(QIcon(logo), QLineEdit.LeadingPosition)
         self.search.textChanged.connect(self._on_text)
         self.search.installEventFilter(self)
         lay.addWidget(self.search)
