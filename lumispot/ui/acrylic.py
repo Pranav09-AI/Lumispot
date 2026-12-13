@@ -28,6 +28,22 @@ class _WindowCompositionAttributeData(Structure):
     ]
 
 
+def set_rounded_region(hwnd: int, width: int, height: int, radius: int) -> bool:
+    """Clip the window (and thus the acrylic) to a rounded rectangle."""
+    try:
+        gdi32 = ctypes.windll.gdi32
+        user32 = ctypes.windll.user32
+        region = gdi32.CreateRoundRectRgn(
+            0, 0, width + 1, height + 1, radius * 2, radius * 2
+        )
+        if not region:
+            return False
+        # SetWindowRgn takes ownership of the region handle.
+        return bool(user32.SetWindowRgn(HWND(hwnd), region, True))
+    except (AttributeError, OSError):
+        return False
+
+
 def enable_acrylic(
     hwnd: int,
     alpha: int = 0x99,
