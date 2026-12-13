@@ -13,3 +13,7 @@ venv/
 *.db
 *.db-wal
 *.db-shm
+
+# One-file build output
+build_onefile/
+dist_onefile/
