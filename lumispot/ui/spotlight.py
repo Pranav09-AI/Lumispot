@@ -1,9 +1,10 @@
 """The floating Spotlight-style search window."""
 
-from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsOpacityEffect,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -15,12 +16,18 @@ from PySide6.QtWidgets import (
 from lumispot.config import MAX_RESULTS
 from lumispot.core.db import IndexDB
 from lumispot.core.launcher import open_path
+from lumispot.ui.acrylic import enable_acrylic
 from lumispot.ui.icons import IconProvider
+
+WINDOW_WIDTH = 680
+COLLAPSED_HEIGHT = 74
+EXPANDED_HEIGHT = 430
+ANIMATION_MS = 180
 
 STYLE = """
 #container {
-    background-color: rgba(28, 28, 30, 0.97);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background-color: rgba(18, 18, 24, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 16px;
 }
 QLineEdit {
@@ -28,7 +35,7 @@ QLineEdit {
     border: none;
     color: #f2f2f7;
     font-size: 21px;
-    padding: 8px 6px;
+    padding: 10px 8px;
     selection-background-color: rgba(10, 132, 255, 0.6);
 }
 QListWidget {
@@ -43,8 +50,13 @@ QListWidget::item {
     border-radius: 8px;
 }
 QListWidget::item:selected {
-    background: rgba(10, 132, 255, 0.38);
+    background: rgba(10, 132, 255, 0.35);
     color: #ffffff;
+}
+QFrame#separator {
+    background-color: rgba(255, 255, 255, 0.08);
+    border: none;
+    max-height: 1px;
 }
 QLabel#path {
     color: rgba(235, 235, 245, 0.45);
@@ -64,8 +76,13 @@ class SpotlightWindow(QWidget):
         self.setWindowTitle("Lumispot")
         self.db = db
         self.icons = IconProvider()
-        self.resize(680, 430)
+        self._expanded = False
+        self._height = COLLAPSED_HEIGHT
+        self._acrylic_applied = False
+        self.setFixedWidth(WINDOW_WIDTH)
+        self.setFixedHeight(COLLAPSED_HEIGHT)
         self._build_ui()
+        self._build_animations()
 
     # -- construction -------------------------------------------------------
     def _build_ui(self) -> None:
@@ -77,7 +94,7 @@ class SpotlightWindow(QWidget):
         outer.addWidget(self.frame)
 
         lay = QVBoxLayout(self.frame)
-        lay.setContentsMargins(14, 12, 14, 10)
+        lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(6)
 
         self.search = QLineEdit(self.frame)
@@ -86,17 +103,89 @@ class SpotlightWindow(QWidget):
         self.search.installEventFilter(self)
         lay.addWidget(self.search)
 
+        self.separator = QFrame(self.frame)
+        self.separator.setObjectName("separator")
+        self.separator.hide()
+        lay.addWidget(self.separator)
+
         self.list = QListWidget(self.frame)
         self.list.setIconSize(QSize(18, 18))
         self.list.itemActivated.connect(self._open_item)
         self.list.currentItemChanged.connect(self._on_current_changed)
+        self.list.hide()
         lay.addWidget(self.list, 1)
 
         self.path_label = QLabel("", self.frame)
         self.path_label.setObjectName("path")
+        self.path_label.hide()
         lay.addWidget(self.path_label)
 
+        self._opacity = QGraphicsOpacityEffect(self.list)
+        self._opacity.setOpacity(0.0)
+        self.list.setGraphicsEffect(self._opacity)
+
         self.setStyleSheet(STYLE)
+
+    def _build_animations(self) -> None:
+        self._height_anim = QVariantAnimation(self)
+        self._height_anim.setDuration(ANIMATION_MS)
+        self._height_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._height_anim.valueChanged.connect(
+            lambda value: self.setFixedHeight(int(value))
+        )
+        self._height_anim.finished.connect(self._on_height_animation_done)
+
+        self._fade_anim = QVariantAnimation(self)
+        self._fade_anim.setDuration(ANIMATION_MS)
+        self._fade_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._fade_anim.valueChanged.connect(self._opacity.setOpacity)
+
+    # -- expand / collapse --------------------------------------------------
+    def _animate_height(self, target: int) -> None:
+        self._height_anim.stop()
+        self._height_anim.setStartValue(self.height())
+        self._height_anim.setEndValue(target)
+        self._height_anim.start()
+
+    def _animate_fade(self, target: float) -> None:
+        self._fade_anim.stop()
+        self._fade_anim.setStartValue(self._opacity.opacity())
+        self._fade_anim.setEndValue(target)
+        self._fade_anim.start()
+
+    def _expand(self) -> None:
+        if self._expanded:
+            return
+        self._expanded = True
+        self.list.show()
+        self.separator.show()
+        self.path_label.show()
+        self._animate_height(EXPANDED_HEIGHT)
+        self._animate_fade(1.0)
+
+    def _collapse(self) -> None:
+        if not self._expanded:
+            return
+        self._expanded = False
+        self._animate_height(COLLAPSED_HEIGHT)
+        self._animate_fade(0.0)
+        self.path_label.hide()
+        self.separator.hide()
+
+    def _reset_compact(self) -> None:
+        """Snap back to the slim bar without animation (used when hiding)."""
+        self._height_anim.stop()
+        self._fade_anim.stop()
+        self._expanded = False
+        self.setFixedHeight(COLLAPSED_HEIGHT)
+        self._opacity.setOpacity(0.0)
+        self.list.hide()
+        self.separator.hide()
+        self.path_label.hide()
+
+    def _on_height_animation_done(self) -> None:
+        if not self._expanded:
+            self.list.hide()
 
     # -- showing / hiding ---------------------------------------------------
     def toggle(self) -> None:
@@ -108,6 +197,7 @@ class SpotlightWindow(QWidget):
     def show_centered(self) -> None:
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         geo = screen.availableGeometry()
+        self._reset_compact()
         self.move(
             geo.center().x() - self.width() // 2,
             geo.top() + int(geo.height() * 0.22),
@@ -118,10 +208,16 @@ class SpotlightWindow(QWidget):
         self.search.setFocus()
         self.search.selectAll()
 
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if not self._acrylic_applied:
+            self._acrylic_applied = enable_acrylic(int(self.winId()))
+        super().showEvent(event)
+
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.search.clear()
         self.list.clear()
         self.path_label.clear()
+        self._reset_compact()
         super().hideEvent(event)
 
     # -- search results -----------------------------------------------------
@@ -129,6 +225,7 @@ class SpotlightWindow(QWidget):
         self.list.clear()
         self.path_label.clear()
         if not text.strip():
+            self._collapse()
             return
         for path, name, kind in self.db.search(text, MAX_RESULTS):
             item = QListWidgetItem(name)
@@ -138,6 +235,7 @@ class SpotlightWindow(QWidget):
             self.list.addItem(item)
         if self.list.count():
             self.list.setCurrentRow(0)
+            self._expand()
 
     def _on_current_changed(self, current, _previous) -> None:
         self.path_label.setText(self._path_of(current) if current else "")
