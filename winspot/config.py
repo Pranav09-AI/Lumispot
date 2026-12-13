@@ -13,6 +13,7 @@ DB_PATH = DATA_DIR / "index.db"
 EXCLUDED_DIR_NAMES = {
     # Windows system clutter
     "windows",
+    "appdata",  # Local / LocalLow / Roaming - app data, not user files
     "$recycle.bin",
     "system volume information",
     "$winreagent",
