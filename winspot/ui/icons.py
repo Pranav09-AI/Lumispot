@@ -57,7 +57,12 @@ BADGE_COLORS = {
     "env": ("#ECD53F", "#232323"),
 }
 
+from winspot.ui.shell_icons import uwp_icon
+
 ICON_SIZE = 32
+
+# Stable palette for fallback letter tiles.
+_TILE_COLORS = ["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#FFD60A"]
 
 
 class IconProvider:
@@ -67,36 +72,48 @@ class IconProvider:
         self._system = QFileIconProvider()
         self._cache: dict[str, QIcon] = {}
 
-    def for_result(self, path: str, kind: str) -> QIcon:
+    def for_result(self, path: str, kind: str, name: str = "") -> QIcon:
         if kind == "app":
-            return self._app_icon(path)
+            return self._app_icon(path, name)
         if kind == "folder":
             return self._folder_icon()
         return self._file_icon(path)
 
     # -- apps ---------------------------------------------------------------
-    def _app_icon(self, path: str) -> QIcon:
+    def _app_icon(self, path: str, name: str) -> QIcon:
         if path.startswith("shell:AppsFolder\\"):
-            key = "app:uwp"
+            app_id = path.split("\\", 1)[1]
+            key = f"app:uwp:{app_id}"
             if key not in self._cache:
-                self._cache[key] = self._uwp_badge()
+                icon = None
+                try:
+                    icon = uwp_icon(app_id)
+                except Exception:  # shell quirks should never break search
+                    icon = None
+                self._cache[key] = icon or self._letter_badge(name)
             return self._cache[key]
         key = f"app:{path}"
         if key not in self._cache:
-            self._cache[key] = self._system.icon(QFileInfo(path))
+            icon = self._system.icon(QFileInfo(path))
+            self._cache[key] = icon if not icon.isNull() else self._letter_badge(name)
         return self._cache[key]
 
-    def _uwp_badge(self) -> QIcon:
+    def _letter_badge(self, name: str) -> QIcon:
+        letter = (name.strip()[:1] or "?").upper()
+        color = _TILE_COLORS[sum(map(ord, name)) % len(_TILE_COLORS)]
         pm = QPixmap(ICON_SIZE, ICON_SIZE)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#0078D4"))
+        p.setBrush(QColor(color))
         p.drawRoundedRect(QRectF(1, 1, ICON_SIZE - 2, ICON_SIZE - 2), 7, 7)
-        p.setBrush(QColor("#FFFFFF"))
-        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
-            p.drawRect(QRectF(8 + dx * 9, 8 + dy * 9, 7, 7))
+        font = QFont("Segoe UI")
+        font.setBold(True)
+        font.setPixelSize(17)
+        p.setFont(font)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(pm.rect(), Qt.AlignCenter, letter)
         p.end()
         return QIcon(pm)
 

@@ -132,7 +132,7 @@ class SpotlightWindow(QWidget):
             return
         for path, name, kind in self.db.search(text, MAX_RESULTS):
             item = QListWidgetItem(name)
-            item.setIcon(self.icons.for_result(path, kind))
+            item.setIcon(self.icons.for_result(path, kind, name))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.list.addItem(item)
