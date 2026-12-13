@@ -143,6 +143,7 @@ class IndexDB:
                     WHEN f.name LIKE ? || '%' THEN 1
                     ELSE 2
                 END,
+                CASE f.kind WHEN 'app' THEN 0 WHEN 'folder' THEN 1 ELSE 2 END,
                 length(f.name),
                 f.name
             LIMIT ?

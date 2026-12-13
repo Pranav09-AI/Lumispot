@@ -65,7 +65,7 @@ def _walk(root: str, stop_event: threading.Event):
 
 
 def _start_menu_apps():
-    """Yield (path, name, kind, mtime) for every app shortcut in the Start Menu."""
+    """Yield (path, name, kind, mtime) for every app shortcut we can launch."""
     roots = [
         Path(os.environ.get("ProgramData", r"C:\ProgramData"))
         / "Microsoft"
@@ -77,6 +77,8 @@ def _start_menu_apps():
         / "Windows"
         / "Start Menu"
         / "Programs",
+        Path(os.environ.get("USERPROFILE", "")) / "Desktop",
+        Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
     ]
     for root in roots:
         if not root.is_dir():
@@ -86,6 +88,40 @@ def _start_menu_apps():
                 yield str(lnk), lnk.stem, "app", lnk.stat().st_mtime
             except OSError:
                 continue
+
+
+def _uwp_apps():
+    """Yield (path, name, kind, mtime) for Microsoft Store / UWP apps.
+
+    Store apps have no .lnk shortcut we can walk - the shell enumerates them
+    in the virtual "AppsFolder". We ask PowerShell for their AppUserModelIDs
+    and later launch them with `explorer.exe shell:AppsFolder\\<AppID>`.
+    """
+    import json
+    import subprocess
+
+    script = (
+        "Get-StartApps | Where-Object { $_.AppID -like '*!*' } | "
+        "Select-Object Name, AppID | ConvertTo-Json -Compress"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=90,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        data = json.loads(proc.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+    if isinstance(data, dict):
+        data = [data]
+    for item in data:
+        name = item.get("Name")
+        app_id = item.get("AppID")
+        if name and app_id:
+            yield f"shell:AppsFolder\\{app_id}", name, "app", None
 
 
 class IndexWorker(QThread):
@@ -127,6 +163,9 @@ class IndexWorker(QThread):
 
         if not self._stop.is_set():
             for path, name, kind, mtime in _start_menu_apps():
+                batch.append((path, name, kind, mtime, scan_id))
+                count += 1
+            for path, name, kind, mtime in _uwp_apps():
                 batch.append((path, name, kind, mtime, scan_id))
                 count += 1
             flush()
