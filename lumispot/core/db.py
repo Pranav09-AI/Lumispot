@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+from rapidfuzz import fuzz
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -127,11 +129,32 @@ class IndexDB:
 
     # -- searching ----------------------------------------------------------
     def search(self, text: str, limit: int = 50) -> list[tuple[str, str, str]]:
+        """Exact FTS matches first; if too few, add fuzzy-ranked candidates."""
         tokens = re.findall(r"\w+", text, re.UNICODE)
         if not tokens:
             return []
-        match = " ".join(f'"{t}"*' for t in tokens)
-        query = text.strip()
+        exact = self._fts_search(tokens, limit)
+        if len(exact) >= limit:
+            return exact
+
+        seen = {row[0] for row in exact}
+        query = text.strip().lower()
+        ranked: list[tuple[float, str, str, str]] = []
+        for path, name, kind in self._fuzzy_candidates(tokens):
+            if path in seen:
+                continue
+            score = _fuzzy_score(query, name.lower())
+            if score >= FUZZY_THRESHOLD:
+                ranked.append((score, path, name, kind))
+        ranked.sort(
+            key=lambda row: (-row[0], _KIND_RANK.get(row[3], 9), len(row[2]), row[2])
+        )
+        merged = exact + [(path, name, kind) for _s, path, name, kind in ranked]
+        return merged[:limit]
+
+    def _fts_search(self, tokens: list[str], limit: int) -> list[tuple[str, str, str]]:
+        match = " ".join(f'"{token}"*' for token in tokens)
+        query = " ".join(tokens)
         sql = """
             SELECT f.path, f.name, f.kind
             FROM files_fts
@@ -149,3 +172,51 @@ class IndexDB:
             LIMIT ?
         """
         return self._conn().execute(sql, (match, query, query, limit)).fetchall()
+
+    def _fuzzy_candidates(self, tokens: list[str]) -> list[tuple[str, str, str]]:
+        """Broaden the FTS query by shortening tokens until it hits something."""
+        conn = self._conn()
+        for cut in (4, 3, 2, 1):
+            prefixes = [token[:cut] for token in tokens]
+            match = " ".join(f'"{prefix}"*' for prefix in prefixes)
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT f.path, f.name, f.kind
+                    FROM files_fts
+                    JOIN files f ON f.id = files_fts.rowid
+                    WHERE files_fts MATCH ?
+                    ORDER BY length(f.name)
+                    LIMIT ?
+                    """,
+                    (match, FUZZY_CANDIDATE_CAP),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            if rows:
+                return rows
+        return []
+
+
+_KIND_RANK = {"app": 0, "folder": 1, "file": 2}
+FUZZY_THRESHOLD = 62.0
+FUZZY_CANDIDATE_CAP = 3000
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    iterator = iter(haystack)
+    return all(char in iterator for char in needle)
+
+
+def _fuzzy_score(query: str, name: str) -> float:
+    """0-100 similarity between what was typed and a file/app name."""
+    if name == query:
+        return 100.0
+    score = float(fuzz.WRatio(query, name))
+    if name.startswith(query):
+        score = max(score, 82.0)
+    elif len(query) >= 2 and _is_subsequence(query, name):
+        gap_penalty = min(len(name) - len(query), 20) * 0.5
+        score = max(score, 75.0 - gap_penalty)
+    score = max(score, fuzz.partial_ratio(query, name) * 0.85)
+    return score
