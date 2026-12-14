@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from lumispot.config import DB_PATH, RESCAN_AFTER_HOURS
 from lumispot.core.db import IndexDB
 from lumispot.core.indexer import IndexWorker, fixed_drives
+from lumispot.core.win_key import WinKeyTapWatcher
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.spotlight import SpotlightWindow
 
@@ -51,16 +52,16 @@ def main() -> int:
     window = SpotlightWindow(db)
 
     tray = QSystemTrayIcon(make_icon(), app)
-    tray.setToolTip("Lumispot - Alt+Space to search")
+    tray.setToolTip("Lumispot - Alt+Space or Win key to search")
     menu = QMenu()
-    show_action: QAction = menu.addAction("Show Lumispot (Alt+Space)")
+    show_action: QAction = menu.addAction("Show Lumispot (Alt+Space / Win)")
     rebuild_action: QAction = menu.addAction("Rebuild index")
     menu.addSeparator()
     quit_action: QAction = menu.addAction("Quit")
     tray.setContextMenu(menu)
     tray.show()
 
-    # Global hotkey -------------------------------------------------------
+    # Global hotkeys ------------------------------------------------------
     hotkey_filter = HotkeyFilter(window.toggle)
     app.installNativeEventFilter(hotkey_filter)
     registered = ctypes.windll.user32.RegisterHotKey(
@@ -71,6 +72,10 @@ def main() -> int:
             "Lumispot",
             "Alt+Space is already used by another app - open Lumispot from the tray instead.",
         )
+
+    # Tap the Windows key alone (like Cmd on macOS).
+    win_key = WinKeyTapWatcher(window.toggle)
+    win_key.start()
 
     # Indexing ------------------------------------------------------------
     workers: dict[str, IndexWorker] = {}
@@ -99,6 +104,7 @@ def main() -> int:
     def cleanup() -> None:
         if registered:
             ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
+        win_key.stop()
         worker = workers.get("current")
         if worker is not None and worker.isRunning():
             worker.stop()
