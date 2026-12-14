@@ -7,6 +7,8 @@
 - **Fuzzy matching**: typos and initials now find results
   (`spotlgiht` → spotlight.py, `telgram` → Telegram Desktop, `sp` → spotlight.py)
 - Two-stage search: exact FTS matches first, then rapidfuzz-ranked candidates
+- **Windows key tap** opens Lumispot (a low-level hook detects a lone tap;
+  chords like Win+E still work)
 
 ### Changed
 
