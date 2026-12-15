@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.0.0 - 2026-12-15
+
+### Added
+
+- **Mac-style grouped results**: Applications, Settings, Media, Documents,
+  Folders - code/system files hidden unless relevant
+- **Windows Settings pages** in search (54 pages, fuzzy matched)
+- **Live index updates** via file system watcher - new and deleted files
+  appear/disappear in real time
+- **Start with Windows** (tray toggle) and a single-instance guard
+- **Windows key tap** opens Lumispot (chords like Win+E still work)
+- Bundled **Inter** font, logo in the search bar, animated results panel
+- Tray menu: Show, Start with Windows, Show all file types, Quit
+
+### Fixed
+
+- Stuck Win-key state that turned later keystrokes into Win chords
+  (e.g. Win+C opening Copilot)
+- Search field not receiving keyboard focus when the bar opens
+
 ## v0.2.0 - 2026-12-14
 
 ### Added
