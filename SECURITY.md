@@ -26,8 +26,10 @@ Lumispot is a local desktop tool. It is built to run fully offline:
   types and modification times*. It never opens or reads the contents of
   your files.
 - **Standard user privileges.** Lumispot does not require administrator
-  rights, does not install services or drivers, and does not write to the
-  registry.
+  rights, does not install services or drivers. The only registry write is
+  the optional "Start with Windows" entry under the current user's Run key
+  (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), which you can turn
+  off from the tray menu.
 - **Limited index scope.** System locations such as `C:\Windows`,
   `AppData`, hidden/system files and junction points are excluded from
   indexing.

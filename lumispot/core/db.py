@@ -127,6 +127,22 @@ class IndexDB:
     def count(self) -> int:
         return self._conn().execute("SELECT COUNT(*) FROM files").fetchone()[0]
 
+    # -- small key/value settings -------------------------------------------
+    def get_meta(self, key: str) -> str | None:
+        row = self._conn().execute(
+            "SELECT value FROM meta WHERE key = ?", (key,)
+        ).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
     # -- searching ----------------------------------------------------------
     def search(self, text: str, limit: int = 50) -> list[tuple[str, str, str]]:
         """Exact FTS matches first; if too few, add fuzzy-ranked candidates."""

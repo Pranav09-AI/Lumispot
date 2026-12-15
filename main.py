@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from lumispot.config import DB_PATH, RESCAN_AFTER_HOURS
+from lumispot.core import autostart
 from lumispot.core.db import IndexDB
 from lumispot.core.indexer import IndexWorker, fixed_drives
 from lumispot.core.win_key import WinKeyTapWatcher
@@ -20,6 +21,16 @@ MOD_ALT = 0x0001
 MOD_NOREPEAT = 0x4000
 VK_SPACE = 0x20
 HOTKEY_ID = 1
+_SINGLE_INSTANCE_MUTEX = None
+
+
+def already_running() -> bool:
+    """True if another Lumispot instance owns the single-instance mutex."""
+    global _SINGLE_INSTANCE_MUTEX
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    _SINGLE_INSTANCE_MUTEX = kernel32.CreateMutexW(None, False, "LumispotSingleInstance")
+    return kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
 
 
 class HotkeyFilter(QAbstractNativeEventFilter):
@@ -44,6 +55,8 @@ def make_icon() -> QIcon:
 
 
 def main() -> int:
+    if already_running():
+        return 0  # autostart + manual launch: keep just one tray icon
     app = QApplication(sys.argv)
     app.setApplicationName("Lumispot")
     app.setQuitOnLastWindowClosed(False)
@@ -56,10 +69,33 @@ def main() -> int:
     menu = QMenu()
     show_action: QAction = menu.addAction("Show Lumispot (Alt+Space / Win)")
     rebuild_action: QAction = menu.addAction("Rebuild index")
+    autostart_action: QAction = menu.addAction("Start with Windows")
+    autostart_action.setCheckable(True)
     menu.addSeparator()
     quit_action: QAction = menu.addAction("Quit")
     tray.setContextMenu(menu)
     tray.show()
+
+    # Start-with-Windows (registry Run key) --------------------------------
+    preference = db.get_meta("autostart")
+    if preference is None:
+        autostart.enable()  # on by default: keeps running after a restart
+        db.set_meta("autostart", "1")
+        preference = "1"
+    if preference == "1":
+        autostart.enable()  # refresh the path in case the exe moved
+    else:
+        autostart.disable()
+    autostart_action.setChecked(autostart.is_enabled())
+
+    def toggle_autostart(checked: bool) -> None:
+        if checked:
+            autostart.enable()
+        else:
+            autostart.disable()
+        db.set_meta("autostart", "1" if checked else "0")
+
+    autostart_action.toggled.connect(toggle_autostart)
 
     # Global hotkeys ------------------------------------------------------
     hotkey_filter = HotkeyFilter(window.toggle)
