@@ -9,6 +9,10 @@ APP_NAME = "Lumispot"
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
 DB_PATH = DATA_DIR / "index.db"
 
+# UI font (bundled in assets/fonts so it works on any PC).
+FONT_FAMILY = "Inter"
+FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf")
+
 # Directory names that are never indexed (matched case-insensitively).
 EXCLUDED_DIR_NAMES = {
     # Windows system clutter

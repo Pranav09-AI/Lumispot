@@ -175,7 +175,7 @@ class IconProvider:
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(bg))
         p.drawRoundedRect(QRectF(1, 1, ICON_SIZE - 2, ICON_SIZE - 2), 7, 7)
-        font = QFont("Segoe UI")
+        font = QFont("Inter")
         font.setBold(True)
         font.setPixelSize(15 if len(text) <= 2 else 10)
         p.setFont(font)

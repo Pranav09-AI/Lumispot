@@ -5,10 +5,10 @@ import sys
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Qt
-from PySide6.QtGui import QAction, QIcon, QPixmap
+from PySide6.QtGui import QAction, QFont, QFontDatabase, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from lumispot.config import DB_PATH, RESCAN_AFTER_HOURS
+from lumispot.config import DB_PATH, FONT_FAMILY, FONT_FILES, RESCAN_AFTER_HOURS
 from lumispot.core import autostart
 from lumispot.core.db import IndexDB
 from lumispot.core.indexer import IndexWorker, fixed_drives
@@ -55,11 +55,29 @@ def make_icon() -> QIcon:
     return QIcon(QPixmap.fromImage(draw_logo(64)))
 
 
+def asset_path(*parts: str) -> "Path":
+    """Locate a bundled asset, also inside the PyInstaller exe."""
+    from pathlib import Path
+
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base.joinpath("assets", *parts)
+
+
+def load_fonts() -> QFont:
+    """Register the bundled Inter font and return the app font."""
+    for name in FONT_FILES:
+        path = asset_path("fonts", name)
+        if path.exists():
+            QFontDatabase.addApplicationFont(str(path))
+    return QFont(FONT_FAMILY, 10)
+
+
 def main() -> int:
     if already_running():
         return 0  # autostart + manual launch: keep just one tray icon
     app = QApplication(sys.argv)
     app.setApplicationName("Lumispot")
+    app.setFont(load_fonts())
     app.setQuitOnLastWindowClosed(False)
 
     db = IndexDB(DB_PATH)
