@@ -18,6 +18,3 @@ venv/
 build_onefile/
 dist_onefile/
 
-# Rust build output
-rust/target/
-
