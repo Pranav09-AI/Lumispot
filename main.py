@@ -13,6 +13,7 @@ from lumispot.core import autostart
 from lumispot.core.db import IndexDB
 from lumispot.core.indexer import IndexWorker, fixed_drives
 from lumispot.core.win_key import WinKeyTapWatcher
+from lumispot.core.watcher import LiveIndexer
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.spotlight import SpotlightWindow
 
@@ -140,10 +141,15 @@ def main() -> int:
     if db.needs_scan(RESCAN_AFTER_HOURS):
         start_scan()
 
+    # Live updates: new/deleted files show up without waiting for a rescan.
+    live = LiveIndexer(db, fixed_drives())
+    live.start()
+
     def cleanup() -> None:
         if registered:
             ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
         win_key.stop()
+        live.stop()
         worker = workers.get("current")
         if worker is not None and worker.isRunning():
             worker.stop()

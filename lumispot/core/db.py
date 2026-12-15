@@ -124,6 +124,16 @@ class IndexDB:
         with conn:
             conn.execute("DELETE FROM files WHERE scan_id < ?", (scan_id,))
 
+    def delete_paths(self, paths: list[str]) -> None:
+        """Remove paths and everything under them (deleted files/folders)."""
+        conn = self._conn()
+        with conn:
+            for path in paths:
+                conn.execute(
+                    "DELETE FROM files WHERE path = ? OR path LIKE ? ESCAPE '\\'",
+                    (path, _like_escape(path) + "\\\\%"),
+                )
+
     def count(self) -> int:
         return self._conn().execute("SELECT COUNT(*) FROM files").fetchone()[0]
 
@@ -217,6 +227,10 @@ class IndexDB:
 _KIND_RANK = {"app": 0, "folder": 1, "file": 2}
 FUZZY_THRESHOLD = 62.0
 FUZZY_CANDIDATE_CAP = 3000
+
+
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _is_subsequence(needle: str, haystack: str) -> bool:
