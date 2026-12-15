@@ -1,6 +1,6 @@
 """The floating Spotlight-style search window."""
 
-from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -20,6 +20,7 @@ from lumispot.core.launcher import open_path
 from lumispot.core.settings_catalog import search_pages
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
+from lumispot.ui.win_focus import force_foreground
 
 WINDOW_WIDTH = 640
 COLLAPSED_HEIGHT = 60
@@ -225,9 +226,23 @@ class SpotlightWindow(QWidget):
         )
         self.show()
         self.raise_()
-        self.activateWindow()
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.requestActivate()
+        else:
+            self.activateWindow()
         self.search.setFocus()
         self.search.selectAll()
+        # Windows may grant foreground activation a moment after show(),
+        # which silently drops the focus above - re-assert it once settled.
+        QTimer.singleShot(15, self._focus_search)
+
+    def _focus_search(self) -> None:
+        if not self.isVisible():
+            return
+        self.raise_()
+        force_foreground(int(self.winId()))
+        self.search.setFocus(Qt.ActiveWindowFocusReason)
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.search.clear()
