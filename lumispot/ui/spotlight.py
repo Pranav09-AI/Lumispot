@@ -1,7 +1,7 @@
 """The floating Spotlight-style search window."""
 
 from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QVariantAnimation
-from PySide6.QtGui import QCursor, QGuiApplication, QIcon, QPixmap
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -15,7 +15,9 @@ from PySide6.QtWidgets import (
 
 from lumispot.config import MAX_RESULTS
 from lumispot.core.db import IndexDB
+from lumispot.core.filetypes import CODE_EXTENSIONS, category, extension
 from lumispot.core.launcher import open_path
+from lumispot.core.settings_catalog import search_pages
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
 
@@ -24,6 +26,19 @@ COLLAPSED_HEIGHT = 60
 EXPANDED_HEIGHT = 420
 ANIMATION_MS = 180
 PILL_RADIUS = 30  # half of COLLAPSED_HEIGHT = full pill
+
+GROUP_TITLES = [
+    ("app", "Applications"),
+    ("setting", "Settings"),
+    ("media", "Media"),
+    ("document", "Documents"),
+    ("folder", "Folders"),
+    ("code", "Code"),
+    ("other", "Other files"),
+]
+HIDDEN_GROUPS = {"code", "other"}
+PER_GROUP = 4
+MIN_VISIBLE = 3  # show code/other only when there are fewer good results than this
 
 STYLE = """
 #container {
@@ -79,6 +94,8 @@ class SpotlightWindow(QWidget):
         self.icons = IconProvider()
         self._expanded = False
         self._height = COLLAPSED_HEIGHT
+        self.show_all_types = False
+        self._selectable: list[QListWidgetItem] = []
         self.setFixedWidth(WINDOW_WIDTH)
         self.setFixedHeight(COLLAPSED_HEIGHT)
         self._build_ui()
@@ -216,35 +233,88 @@ class SpotlightWindow(QWidget):
         self.search.clear()
         self.list.clear()
         self.path_label.clear()
+        self._selectable = []
         self._reset_compact()
         super().hideEvent(event)
 
     # -- search results -----------------------------------------------------
+    def set_show_all_types(self, enabled: bool) -> None:
+        self.show_all_types = enabled
+        if self.search.text().strip():
+            self._on_text(self.search.text())
+
     def _on_text(self, text: str) -> None:
         self.list.clear()
         self.path_label.clear()
+        self._selectable = []
         if not text.strip():
             self._collapse()
             return
-        for path, name, kind in self.db.search(text, MAX_RESULTS):
+
+        rows = self.db.search(text, MAX_RESULTS)
+        grouped: dict[str, list[tuple[str, str, str]]] = {}
+        for path, name, kind in rows:
+            grouped.setdefault(category(path, kind), []).append((path, name, kind))
+        settings = search_pages(text, PER_GROUP)
+        if settings:
+            grouped["setting"] = settings
+
+        query = text.strip().lower()
+        explicit = extension(query) in CODE_EXTENSIONS or any(
+            name.lower() == query for _p, name, _k in rows
+        )
+        visible_core = sum(
+            len(grouped.get(key, []))
+            for key, _title in GROUP_TITLES
+            if key not in HIDDEN_GROUPS
+        )
+        show_special = self.show_all_types or explicit or visible_core < MIN_VISIBLE
+
+        for key, title in GROUP_TITLES:
+            entries = grouped.get(key, [])
+            if not entries:
+                continue
+            if key in HIDDEN_GROUPS and not show_special:
+                continue
+            self._add_group(title, entries[:PER_GROUP])
+
+        if self._selectable:
+            self.list.setCurrentItem(self._selectable[0])
+            self._expand()
+
+    def _add_group(self, title: str, entries: list[tuple[str, str, str]]) -> None:
+        header = QListWidgetItem(title.upper())
+        header.setFlags(Qt.NoItemFlags)
+        font = header.font()
+        font.setPointSize(8)
+        font.setBold(True)
+        header.setFont(font)
+        header.setForeground(QColor(150, 150, 160))
+        self.list.addItem(header)
+        for path, name, kind in entries:
             item = QListWidgetItem(name)
             item.setIcon(self.icons.for_result(path, kind, name))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.list.addItem(item)
-        if self.list.count():
-            self.list.setCurrentRow(0)
-            self._expand()
+            self._selectable.append(item)
 
     def _on_current_changed(self, current, _previous) -> None:
-        self.path_label.setText(self._path_of(current) if current else "")
+        if current is None or not current.flags() & Qt.ItemIsSelectable:
+            self.path_label.clear()
+            return
+        self.path_label.setText(self._path_of(current))
 
     def _path_of(self, item: QListWidgetItem) -> str:
         path = item.data(Qt.UserRole) or ""
+        if path.startswith(("ms-settings:", "windowsdefender:")):
+            return "Windows Settings"
         # show the parent folder, more useful than the full path for a file
         return path.rsplit("\\", 1)[0] if "\\" in path else path
 
     def _open_item(self, item: QListWidgetItem) -> None:
+        if item is None or not item.flags() & Qt.ItemIsSelectable:
+            return
         path = item.data(Qt.UserRole)
         if path:
             open_path(path)
@@ -254,8 +324,13 @@ class SpotlightWindow(QWidget):
         count = self.list.count()
         if not count:
             return
-        row = (self.list.currentRow() + delta) % count
-        self.list.setCurrentRow(row)
+        row = self.list.currentRow()
+        for _ in range(count):
+            row = (row + delta) % count
+            item = self.list.item(row)
+            if item is not None and item.flags() & Qt.ItemIsSelectable:
+                self.list.setCurrentRow(row)
+                return
 
     # -- event handling -----------------------------------------------------
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt naming

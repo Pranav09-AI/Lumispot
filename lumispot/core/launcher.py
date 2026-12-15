@@ -13,6 +13,17 @@ def open_path(path: str) -> bool:
             return True
         except OSError:
             return False
+    if path.startswith("ms-settings:") or path.startswith("windowsdefender:"):
+        # Windows Settings / Security pages
+        try:
+            os.startfile(path)
+            return True
+        except OSError:
+            try:
+                os.startfile("ms-settings:")
+                return True
+            except OSError:
+                return False
     try:
         os.startfile(path)  # Windows: respects file associations and .lnk files
         return True

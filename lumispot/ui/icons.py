@@ -2,7 +2,7 @@
 
 import os
 
-from PySide6.QtCore import QFileInfo, QRectF, Qt
+from PySide6.QtCore import QFileInfo, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QFileIconProvider
 
@@ -77,7 +77,31 @@ class IconProvider:
             return self._app_icon(path, name)
         if kind == "folder":
             return self._folder_icon()
+        if kind == "setting":
+            return self._gear_icon()
         return self._file_icon(path)
+
+    def _gear_icon(self) -> QIcon:
+        key = "setting:gear"
+        if key not in self._cache:
+            pm = QPixmap(ICON_SIZE, ICON_SIZE)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.translate(ICON_SIZE / 2.0, ICON_SIZE / 2.0)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#98989F"))
+            for i in range(8):
+                p.save()
+                p.rotate(i * 45)
+                p.drawRoundedRect(QRectF(-2.6, -14.5, 5.2, 8.0), 1.6, 1.6)
+                p.restore()
+            p.drawEllipse(QPointF(0, 0), 10.2, 10.2)
+            p.setBrush(QColor("#1C1C1E"))
+            p.drawEllipse(QPointF(0, 0), 4.6, 4.6)
+            p.end()
+            self._cache[key] = QIcon(pm)
+        return self._cache[key]
 
     # -- apps ---------------------------------------------------------------
     def _app_icon(self, path: str, name: str) -> QIcon:
