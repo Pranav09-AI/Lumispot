@@ -53,13 +53,13 @@ def _walk(root: str, stop_event: threading.Event):
                         if entry.name.lower() in EXCLUDED_DIR_NAMES:
                             continue
                         stack.append(entry.path)
-                        yield entry.path, entry.name, "folder", None
+                        yield entry.path, entry.name, "folder", None, None
                     elif entry.is_file(follow_symlinks=False):
                         if st.st_file_attributes & (
                             FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
                         ):
                             continue
-                        yield entry.path, entry.name, "file", st.st_mtime
+                        yield entry.path, entry.name, "file", st.st_mtime, st.st_size
                 except OSError:
                     continue
 
@@ -85,7 +85,7 @@ def _start_menu_apps():
             continue
         for lnk in root.rglob("*.lnk"):
             try:
-                yield str(lnk), lnk.stem, "app", lnk.stat().st_mtime
+                yield str(lnk), lnk.stem, "app", lnk.stat().st_mtime, None
             except OSError:
                 continue
 
@@ -142,7 +142,7 @@ class IndexWorker(QThread):
     def run(self) -> None:  # noqa: D401 - QThread entry point
         scan_id = self.db.next_scan_id()
         count = 0
-        batch: list[tuple[str, str, str, float | None, int]] = []
+        batch: list[tuple[str, str, str, float | None, int | None, int]] = []
 
         def flush() -> None:
             if batch:
@@ -150,8 +150,8 @@ class IndexWorker(QThread):
                 batch.clear()
 
         for root in self.roots:
-            for path, name, kind, mtime in _walk(root, self._stop):
-                batch.append((path, name, kind, mtime, scan_id))
+            for path, name, kind, mtime, size in _walk(root, self._stop):
+                batch.append((path, name, kind, mtime, size, scan_id))
                 count += 1
                 if len(batch) >= BATCH_SIZE:
                     flush()
@@ -162,14 +162,15 @@ class IndexWorker(QThread):
                 break
 
         if not self._stop.is_set():
-            for path, name, kind, mtime in _start_menu_apps():
-                batch.append((path, name, kind, mtime, scan_id))
+            for path, name, kind, mtime, size in _start_menu_apps():
+                batch.append((path, name, kind, mtime, size, scan_id))
                 count += 1
-            for path, name, kind, mtime in _uwp_apps():
-                batch.append((path, name, kind, mtime, scan_id))
+            for path, name, kind, mtime, size in _uwp_apps():
+                batch.append((path, name, kind, mtime, size, scan_id))
                 count += 1
             flush()
             self.db.purge_stale(scan_id)
             self.db.set_last_scan()
+            self.db.shrink_memory()
 
         self.finished_scan.emit(count)

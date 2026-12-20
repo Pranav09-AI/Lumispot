@@ -36,13 +36,13 @@ def _rows_for(path: str, scan_id: int = 0) -> list[tuple]:
         return rows
     name = os.path.basename(path)
     if os.path.isdir(path):
-        rows.append((path, name, "folder", None, scan_id))
-        for child_path, child_name, kind, mtime in _walk(path, threading.Event()):
-            rows.append((child_path, child_name, kind, mtime, scan_id))
+        rows.append((path, name, "folder", None, None, scan_id))
+        for child_path, child_name, kind, mtime, size in _walk(path, threading.Event()):
+            rows.append((child_path, child_name, kind, mtime, size, scan_id))
     else:
         if attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM):
             return rows
-        rows.append((path, name, "file", st.st_mtime, scan_id))
+        rows.append((path, name, "file", st.st_mtime, st.st_size, scan_id))
     return rows
 
 

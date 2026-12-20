@@ -4,7 +4,7 @@ import ctypes
 import sys
 from ctypes import wintypes
 
-from PySide6.QtCore import QAbstractNativeEventFilter, Qt
+from PySide6.QtCore import QAbstractNativeEventFilter, QTimer, Qt
 from PySide6.QtGui import QAction, QFont, QFontDatabase, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -12,7 +12,7 @@ from lumispot.config import DB_PATH, FONT_FAMILY, FONT_FILES, RESCAN_AFTER_HOURS
 from lumispot.core import autostart
 from lumispot.core.db import IndexDB
 from lumispot.core.indexer import IndexWorker, fixed_drives
-from lumispot.core.win_key import WinKeyTapWatcher
+from lumispot.core.updates import UpdateCheck
 from lumispot.core.watcher import LiveIndexer
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.spotlight import SpotlightWindow
@@ -84,15 +84,19 @@ def main() -> int:
     window = SpotlightWindow(db)
 
     tray = QSystemTrayIcon(make_icon(), app)
-    tray.setToolTip("Lumispot - Alt+Space or Win key to search")
+    tray.setToolTip("Lumispot - Alt+Space to search")
     menu = QMenu()
-    show_action: QAction = menu.addAction("Show Lumispot (Alt+Space / Win)")
+    show_action: QAction = menu.addAction("Show Lumispot (Alt+Space)")
     rebuild_action: QAction = menu.addAction("Rebuild index")
     autostart_action: QAction = menu.addAction("Start with Windows")
     autostart_action.setCheckable(True)
     types_action: QAction = menu.addAction("Show all file types")
     types_action.setCheckable(True)
     types_action.toggled.connect(window.set_show_all_types)
+    update_action: QAction = menu.addAction("Update available")
+    update_action.setVisible(False)
+    check_updates_action: QAction = menu.addAction("Check for updates")
+    check_updates_action.setCheckable(True)
     menu.addSeparator()
     quit_action: QAction = menu.addAction("Quit")
     tray.setContextMenu(menu)
@@ -119,7 +123,51 @@ def main() -> int:
 
     autostart_action.toggled.connect(toggle_autostart)
 
-    # Global hotkeys ------------------------------------------------------
+    # Update checker (the only network access - can be turned off here) ---
+    checkers: dict[str, UpdateCheck] = {}
+    pending_update = {"url": ""}
+
+    def on_update_found(tag: str, url: str) -> None:
+        pending_update["url"] = url
+        update_action.setText(f"Download update {tag}")
+        update_action.setVisible(True)
+        tray.showMessage("Lumispot", f"New update available: {tag}")
+
+    def run_update_check() -> None:
+        current = checkers.get("current")
+        if current is not None and current.isRunning():
+            return
+        checker = UpdateCheck()
+        checker.found.connect(on_update_found)
+        checker.start()
+        checkers["current"] = checker
+
+    update_preference = db.get_meta("update_check")
+    check_updates_action.setChecked(update_preference != "0")
+
+    def toggle_update_check(checked: bool) -> None:
+        db.set_meta("update_check", "1" if checked else "0")
+        if checked:
+            run_update_check()
+
+    def open_update() -> None:
+        if pending_update["url"]:
+            from lumispot.core.launcher import open_path
+
+            open_path(pending_update["url"])
+
+    check_updates_action.toggled.connect(toggle_update_check)
+    update_action.triggered.connect(open_update)
+    if check_updates_action.isChecked():
+        QTimer.singleShot(10_000, run_update_check)  # first check after startup
+    update_timer = QTimer()
+    update_timer.setInterval(24 * 3600 * 1000)
+    update_timer.timeout.connect(
+        lambda: run_update_check() if check_updates_action.isChecked() else None
+    )
+    update_timer.start()
+
+    # Global hotkey: Alt+Space ---------------------------------------------
     hotkey_filter = HotkeyFilter(window.toggle)
     app.installNativeEventFilter(hotkey_filter)
     registered = ctypes.windll.user32.RegisterHotKey(
@@ -130,10 +178,6 @@ def main() -> int:
             "Lumispot",
             "Alt+Space is already used by another app - open Lumispot from the tray instead.",
         )
-
-    # Tap the Windows key alone (like Cmd on macOS).
-    win_key = WinKeyTapWatcher(window.toggle)
-    win_key.start()
 
     # Indexing ------------------------------------------------------------
     workers: dict[str, IndexWorker] = {}
@@ -166,8 +210,10 @@ def main() -> int:
     def cleanup() -> None:
         if registered:
             ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
-        win_key.stop()
         live.stop()
+        checker = checkers.get("current")
+        if checker is not None and checker.isRunning():
+            checker.wait(12_000)
         worker = workers.get("current")
         if worker is not None and worker.isRunning():
             worker.stop()

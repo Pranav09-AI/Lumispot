@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumispot.config import MAX_RESULTS
-from lumispot.core.db import IndexDB
+from lumispot.core.db import IndexDB, format_size, parse_size_filter
 from lumispot.core.filetypes import CODE_EXTENSIONS, category, extension
 from lumispot.core.launcher import open_path
 from lumispot.core.settings_catalog import search_pages
@@ -97,6 +97,10 @@ class SpotlightWindow(QWidget):
         self._height = COLLAPSED_HEIGHT
         self.show_all_types = False
         self._selectable: list[QListWidgetItem] = []
+        self._trim_timer = QTimer(self)
+        self._trim_timer.setSingleShot(True)
+        self._trim_timer.setInterval(30_000)
+        self._trim_timer.timeout.connect(self._trim_memory)
         self.setFixedWidth(WINDOW_WIDTH)
         self.setFixedHeight(COLLAPSED_HEIGHT)
         self._build_ui()
@@ -250,7 +254,28 @@ class SpotlightWindow(QWidget):
         self.path_label.clear()
         self._selectable = []
         self._reset_compact()
+        self._trim_timer.start()  # give memory back once we're idle
         super().hideEvent(event)
+
+    def _trim_memory(self) -> None:
+        """Push unused pages out of RAM after the bar has been idle."""
+        if self.isVisible():
+            return
+        import gc
+
+        gc.collect()
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            process = ctypes.c_void_p(kernel32.GetCurrentProcess())
+            psapi = ctypes.windll.psapi
+            psapi.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+            psapi.EmptyWorkingSet.restype = ctypes.c_int
+            psapi.EmptyWorkingSet(process)
+        except (AttributeError, OSError):
+            pass
 
     # -- search results -----------------------------------------------------
     def set_show_all_types(self, enabled: bool) -> None:
@@ -267,16 +292,24 @@ class SpotlightWindow(QWidget):
             return
 
         rows = self.db.search(text, MAX_RESULTS)
-        grouped: dict[str, list[tuple[str, str, str]]] = {}
-        for path, name, kind in rows:
-            grouped.setdefault(category(path, kind), []).append((path, name, kind))
+        remaining, size_filter = parse_size_filter(text)
+        if size_filter is not None and not remaining.strip():
+            # pure size query: one flat list, biggest file first
+            if rows:
+                self._add_group("Largest files", rows)
+                self._expand()
+            return
+
+        grouped: dict[str, list[tuple[str, str, str, int | None]]] = {}
+        for path, name, kind, size in rows:
+            grouped.setdefault(category(path, kind), []).append((path, name, kind, size))
         settings = search_pages(text, PER_GROUP)
         if settings:
-            grouped["setting"] = settings
+            grouped["setting"] = [(uri, name, kind, None) for uri, name, kind in settings]
 
         query = text.strip().lower()
         explicit = extension(query) in CODE_EXTENSIONS or any(
-            name.lower() == query for _p, name, _k in rows
+            name.lower() == query for _p, name, _k, _s in rows
         )
         visible_core = sum(
             len(grouped.get(key, []))
@@ -297,7 +330,7 @@ class SpotlightWindow(QWidget):
             self.list.setCurrentItem(self._selectable[0])
             self._expand()
 
-    def _add_group(self, title: str, entries: list[tuple[str, str, str]]) -> None:
+    def _add_group(self, title: str, entries: list[tuple[str, str, str, int | None]]) -> None:
         header = QListWidgetItem(title.upper())
         header.setFlags(Qt.NoItemFlags)
         font = header.font()
@@ -306,8 +339,9 @@ class SpotlightWindow(QWidget):
         header.setFont(font)
         header.setForeground(QColor(150, 150, 160))
         self.list.addItem(header)
-        for path, name, kind in entries:
-            item = QListWidgetItem(name)
+        for path, name, kind, size in entries:
+            label = name if size is None else f"{name}   \u00b7   {format_size(size)}"
+            item = QListWidgetItem(label)
             item.setIcon(self.icons.for_result(path, kind, name))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)

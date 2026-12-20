@@ -18,8 +18,9 @@ CREATE TABLE IF NOT EXISTS files (
     id       INTEGER PRIMARY KEY,
     path     TEXT NOT NULL UNIQUE,
     name     TEXT NOT NULL,
-    kind     TEXT NOT NULL,          -- 'file' | 'folder' | 'app'
+    kind     TEXT NOT NULL,          -- 'file' | 'folder' | 'app' | 'setting'
     mtime    REAL,
+    size     INTEGER,               -- bytes, NULL for folders/apps
     scan_id  INTEGER NOT NULL DEFAULT 0
 );
 
@@ -47,14 +48,44 @@ END;
 """
 
 _UPSERT = """
-INSERT INTO files(path, name, kind, mtime, scan_id)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO files(path, name, kind, mtime, size, scan_id)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(path) DO UPDATE SET
     name    = excluded.name,
     kind    = excluded.kind,
     mtime   = excluded.mtime,
+    size    = excluded.size,
     scan_id = excluded.scan_id
 """
+
+_SIZE_PATTERN = re.compile(
+    r"(?:size:)?(>=|<=|>|<)\s*(\d+(?:\.\d+)?)\s*(kb|mb|gb|tb|b)\b", re.IGNORECASE
+)
+_SIZE_UNITS = {"b": 1, "kb": 1024, "mb": 1024**2, "gb": 1024**3, "tb": 1024**4}
+_SQL_OPERATORS = {">": ">", ">=": ">=", "<": "<", "<=": "<="}
+
+
+def parse_size_filter(text: str) -> tuple[str, tuple[str, int] | None]:
+    """Split 'video >10gb' into ('video', ('>', 10737418240))."""
+    match = _SIZE_PATTERN.search(text)
+    if not match:
+        return text.strip(), None
+    operator = _SQL_OPERATORS[match.group(1)]
+    threshold = int(float(match.group(2)) * _SIZE_UNITS[match.group(3).lower()])
+    remaining = (text[: match.start()] + " " + text[match.end():]).strip()
+    return remaining, (operator, threshold)
+
+
+def format_size(num_bytes: int | None) -> str:
+    """Human-readable size, e.g. 10737418240 -> '10.0 GB'."""
+    if num_bytes is None:
+        return ""
+    size = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
 
 
 class IndexDB:
@@ -80,6 +111,18 @@ class IndexDB:
         conn = self._conn()
         with conn:
             conn.executescript(_SCHEMA)
+            columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(files)").fetchall()
+            }
+            if "size" not in columns:
+                # Upgrade an index from before size support: the cached sizes
+                # are unknown, so force one rescan.
+                conn.execute("ALTER TABLE files ADD COLUMN size INTEGER")
+                conn.execute("DELETE FROM meta WHERE key = 'last_scan'")
+            # Created after the migration above, so old indexes work too.
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_files_size ON files(size)"
+            )
 
     # -- indexing -----------------------------------------------------------
     def next_scan_id(self) -> int:
@@ -114,7 +157,9 @@ class IndexDB:
             return True
         return (time.time() - self.last_scan()) > max_age_hours * 3600
 
-    def add_many(self, rows: list[tuple[str, str, str, float | None, int]]) -> None:
+    def add_many(
+        self, rows: list[tuple[str, str, str, float | None, int | None, int]]
+    ) -> None:
         conn = self._conn()
         with conn:
             conn.executemany(_UPSERT, rows)
@@ -137,6 +182,10 @@ class IndexDB:
     def count(self) -> int:
         return self._conn().execute("SELECT COUNT(*) FROM files").fetchone()[0]
 
+    def shrink_memory(self) -> None:
+        """Give SQLite's caches back to the OS after heavy work."""
+        self._conn().execute("PRAGMA shrink_memory")
+
     # -- small key/value settings -------------------------------------------
     def get_meta(self, key: str) -> str | None:
         row = self._conn().execute(
@@ -154,38 +203,76 @@ class IndexDB:
             )
 
     # -- searching ----------------------------------------------------------
-    def search(self, text: str, limit: int = 50) -> list[tuple[str, str, str]]:
-        """Exact FTS matches first; if too few, add fuzzy-ranked candidates."""
-        tokens = re.findall(r"\w+", text, re.UNICODE)
+    def search(
+        self, text: str, limit: int = 50
+    ) -> list[tuple[str, str, str, int | None]]:
+        """Exact FTS matches first; if too few, add fuzzy-ranked candidates.
+
+        Supports size filters: '>10gb', 'video >100mb', 'size:<1mb'.
+        Returns (path, name, kind, size) rows.
+        """
+        remaining, size_filter = parse_size_filter(text)
+        tokens = re.findall(r"\w+", remaining, re.UNICODE)
         if not tokens:
-            return []
-        exact = self._fts_search(tokens, limit)
+            if size_filter is None:
+                return []
+            return self._size_search(*size_filter, limit)
+
+        exact = self._fts_search(tokens, limit, size_filter)
         if len(exact) >= limit:
             return exact
 
         seen = {row[0] for row in exact}
-        query = text.strip().lower()
-        ranked: list[tuple[float, str, str, str]] = []
-        for path, name, kind in self._fuzzy_candidates(tokens):
+        query = remaining.strip().lower()
+        ranked: list[tuple[float, str, str, str, int | None]] = []
+        for path, name, kind, size in self._fuzzy_candidates(tokens):
             if path in seen:
+                continue
+            if size_filter is not None and not _size_matches(size, *size_filter):
                 continue
             score = _fuzzy_score(query, name.lower())
             if score >= FUZZY_THRESHOLD:
-                ranked.append((score, path, name, kind))
+                ranked.append((score, path, name, kind, size))
         ranked.sort(
             key=lambda row: (-row[0], _KIND_RANK.get(row[3], 9), len(row[2]), row[2])
         )
-        merged = exact + [(path, name, kind) for _s, path, name, kind in ranked]
+        merged = exact + [
+            (path, name, kind, size) for _s, path, name, kind, size in ranked
+        ]
         return merged[:limit]
 
-    def _fts_search(self, tokens: list[str], limit: int) -> list[tuple[str, str, str]]:
+    def _size_search(
+        self, operator: str, threshold: int, limit: int
+    ) -> list[tuple[str, str, str, int | None]]:
+        sql = f"""
+            SELECT path, name, kind, size
+            FROM files
+            WHERE size IS NOT NULL AND size {operator} ?
+            ORDER BY size DESC
+            LIMIT ?
+        """
+        return self._conn().execute(sql, (threshold, limit)).fetchall()
+
+    def _fts_search(
+        self,
+        tokens: list[str],
+        limit: int,
+        size_filter: tuple[str, int] | None = None,
+    ) -> list[tuple[str, str, str, int | None]]:
         match = " ".join(f'"{token}"*' for token in tokens)
         query = " ".join(tokens)
-        sql = """
-            SELECT f.path, f.name, f.kind
+        size_sql = ""
+        params: list = [match, query, query]
+        if size_filter is not None:
+            size_sql = f"AND f.size IS NOT NULL AND f.size {size_filter[0]} ?"
+            params.append(size_filter[1])
+        params.append(limit)
+        sql = f"""
+            SELECT f.path, f.name, f.kind, f.size
             FROM files_fts
             JOIN files f ON f.id = files_fts.rowid
             WHERE files_fts MATCH ?
+            {size_sql}
             ORDER BY
                 CASE
                     WHEN f.name = ? COLLATE NOCASE THEN 0
@@ -197,9 +284,11 @@ class IndexDB:
                 f.name
             LIMIT ?
         """
-        return self._conn().execute(sql, (match, query, query, limit)).fetchall()
+        return self._conn().execute(sql, params).fetchall()
 
-    def _fuzzy_candidates(self, tokens: list[str]) -> list[tuple[str, str, str]]:
+    def _fuzzy_candidates(
+        self, tokens: list[str]
+    ) -> list[tuple[str, str, str, int | None]]:
         """Broaden the FTS query by shortening tokens until it hits something."""
         conn = self._conn()
         for cut in (4, 3, 2, 1):
@@ -208,7 +297,7 @@ class IndexDB:
             try:
                 rows = conn.execute(
                     """
-                    SELECT f.path, f.name, f.kind
+                    SELECT f.path, f.name, f.kind, f.size
                     FROM files_fts
                     JOIN files f ON f.id = files_fts.rowid
                     WHERE files_fts MATCH ?
@@ -227,6 +316,19 @@ class IndexDB:
 _KIND_RANK = {"app": 0, "folder": 1, "file": 2}
 FUZZY_THRESHOLD = 62.0
 FUZZY_CANDIDATE_CAP = 3000
+
+
+def _size_matches(
+    size: int | None, operator: str, threshold: int
+) -> bool:
+    if size is None:
+        return False
+    return {
+        ">": size > threshold,
+        ">=": size >= threshold,
+        "<": size < threshold,
+        "<=": size <= threshold,
+    }[operator]
 
 
 def _like_escape(text: str) -> str:

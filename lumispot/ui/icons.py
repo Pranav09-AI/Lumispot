@@ -142,11 +142,17 @@ class IconProvider:
         return QIcon(pm)
 
     # -- folders ------------------------------------------------------------
+    def _cache_icon(self, key: str, icon: QIcon) -> QIcon:
+        if len(self._cache) >= 500:  # simple bound so it can't grow forever
+            self._cache.pop(next(iter(self._cache)))
+        self._cache[key] = icon
+        return icon
+
     def _folder_icon(self) -> QIcon:
         key = "folder"
         if key not in self._cache:
             probe = os.environ.get("USERPROFILE", "C:\\")
-            self._cache[key] = self._system.icon(QFileInfo(probe))
+            self._cache_icon(key, self._system.icon(QFileInfo(probe)))
         return self._cache[key]
 
     # -- files --------------------------------------------------------------
