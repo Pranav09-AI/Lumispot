@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.1 - 2026-12-20
+
+### Fixed
+
+- Indexing could stall forever: a crash in the Store-app step killed the
+  scan thread silently. Scans are now crash-safe, logged to
+  `%LOCALAPPDATA%\Lumispot\lumispot.log`, and reported in the tray.
+- Interrupted scans resume on the next launch instead of starting over.
+- Full scans are much faster: per-row FTS triggers are disabled during the
+  scan and the index is rebuilt once at the end.
+
 ## v1.1.0 - 2026-12-20
 
 ### Added
