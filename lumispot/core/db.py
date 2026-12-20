@@ -58,6 +58,17 @@ ON CONFLICT(path) DO UPDATE SET
     scan_id = excluded.scan_id
 """
 
+_TRIGGERS = """
+CREATE TRIGGER IF NOT EXISTS files_ai AFTER INSERT ON files BEGIN
+    INSERT INTO files_fts(rowid, name) VALUES (new.id, new.name);
+END;
+
+CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE ON files BEGIN
+    INSERT INTO files_fts(files_fts, rowid, name) VALUES ('delete', old.id, old.name);
+    INSERT INTO files_fts(rowid, name) VALUES (new.id, new.name);
+END;
+"""
+
 _SIZE_PATTERN = re.compile(
     r"(?:size:)?(>=|<=|>|<)\s*(\d+(?:\.\d+)?)\s*(kb|mb|gb|tb|b)\b", re.IGNORECASE
 )
@@ -125,6 +136,60 @@ class IndexDB:
             )
 
     # -- indexing -----------------------------------------------------------
+    def begin_scan(self) -> int:
+        """Start (or resume) a scan. An interrupted scan keeps its id, so a
+        restart continues where the last one left off instead of starting over."""
+        conn = self._conn()
+        with conn:
+            row = conn.execute("SELECT value FROM meta WHERE key='scan_id'").fetchone()
+            current = int(row[0]) if row else 0
+            progress = conn.execute(
+                "SELECT value FROM meta WHERE key='scan_in_progress'"
+            ).fetchone()
+            if progress and progress[0] == "1" and current > 0:
+                return current  # resume
+            scan_id = current + 1
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('scan_id', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(scan_id),),
+            )
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('scan_in_progress', '1') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+            return scan_id
+
+    def finish_scan(self, scan_id: int) -> None:
+        conn = self._conn()
+        with conn:
+            conn.execute("DELETE FROM files WHERE scan_id < ?", (scan_id,))
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('last_scan', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(time.time()),),
+            )
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('scan_in_progress', '0') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+
+    def bulk_mode(self, enable: bool) -> None:
+        """Skip per-row FTS triggers while bulk inserting, then rebuild once.
+
+        A full-drive scan inserts hundreds of thousands of rows; keeping the
+        FTS index in sync row by row is by far the slowest part. Rebuilding
+        the index once at the end is much faster.
+        """
+        conn = self._conn()
+        with conn:
+            if enable:
+                conn.execute("DROP TRIGGER IF EXISTS files_ai")
+                conn.execute("DROP TRIGGER IF EXISTS files_au")
+            else:
+                conn.executescript(_TRIGGERS)
+                conn.execute("INSERT INTO files_fts(files_fts) VALUES('rebuild')")
+
     def next_scan_id(self) -> int:
         conn = self._conn()
         with conn:

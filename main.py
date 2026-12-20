@@ -72,9 +72,33 @@ def load_fonts() -> QFont:
     return QFont(FONT_FAMILY, 10)
 
 
+def setup_logging() -> None:
+    """Log to a file - a windowed app has no console for tracebacks."""
+    import logging
+
+    from lumispot.config import DATA_DIR
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.FileHandler(DATA_DIR / "lumispot.log", encoding="utf-8")
+        ],
+    )
+
+    def log_uncaught(exc_type, exc_value, exc_tb) -> None:
+        logging.getLogger("lumispot").error(
+            "Uncaught exception", exc_info=(exc_type, exc_value, exc_tb)
+        )
+
+    sys.excepthook = log_uncaught
+
+
 def main() -> int:
     if already_running():
         return 0  # autostart + manual launch: keep just one tray icon
+    setup_logging()
     app = QApplication(sys.argv)
     app.setApplicationName("Lumispot")
     app.setFont(load_fonts())
@@ -188,10 +212,17 @@ def main() -> int:
             return
         worker = IndexWorker(db, fixed_drives())
         worker.progress.connect(
-            lambda n: tray.setToolTip(f"Lumispot - indexing\u2026 {n:,} items")
+            lambda n: tray.setToolTip(
+                f"Lumispot - indexing\u2026 {n:,} items (search still works)"
+            )
         )
         worker.finished_scan.connect(
             lambda n: tray.setToolTip(f"Lumispot - {n:,} items indexed")
+        )
+        worker.failed.connect(
+            lambda message: tray.showMessage(
+                "Lumispot", f"Indexing failed: {message}"
+            )
         )
         worker.start()
         workers["current"] = worker

@@ -1,6 +1,7 @@
 """Background indexer: walks every fixed drive and feeds the SQLite index."""
 
 import ctypes
+import logging
 import os
 import threading
 from pathlib import Path
@@ -9,6 +10,8 @@ from PySide6.QtCore import QThread, Signal
 
 from lumispot.config import EXCLUDED_DIR_NAMES
 from lumispot.core.db import IndexDB
+
+logger = logging.getLogger("lumispot.indexer")
 
 FILE_ATTRIBUTE_HIDDEN = 0x2
 FILE_ATTRIBUTE_SYSTEM = 0x4
@@ -91,7 +94,7 @@ def _start_menu_apps():
 
 
 def _uwp_apps():
-    """Yield (path, name, kind, mtime) for Microsoft Store / UWP apps.
+    """Yield (path, name, kind, mtime, size) for Microsoft Store / UWP apps.
 
     Store apps have no .lnk shortcut we can walk - the shell enumerates them
     in the virtual "AppsFolder". We ask PowerShell for their AppUserModelIDs
@@ -121,7 +124,7 @@ def _uwp_apps():
         name = item.get("Name")
         app_id = item.get("AppID")
         if name and app_id:
-            yield f"shell:AppsFolder\\{app_id}", name, "app", None
+            yield f"shell:AppsFolder\\{app_id}", name, "app", None, None
 
 
 class IndexWorker(QThread):
@@ -129,6 +132,7 @@ class IndexWorker(QThread):
 
     progress = Signal(int)
     finished_scan = Signal(int)
+    failed = Signal(str)
 
     def __init__(self, db: IndexDB, roots: list[str] | None = None, parent=None):
         super().__init__(parent)
@@ -140,8 +144,16 @@ class IndexWorker(QThread):
         self._stop.set()
 
     def run(self) -> None:  # noqa: D401 - QThread entry point
-        scan_id = self.db.next_scan_id()
+        try:
+            self._scan()
+        except Exception as error:  # noqa: BLE001 - never die silently
+            logger.exception("indexing failed")
+            self.failed.emit(f"{type(error).__name__}: {error}")
+
+    def _scan(self) -> None:
+        scan_id = self.db.begin_scan()  # resumes an interrupted scan
         count = 0
+        completed = False
         batch: list[tuple[str, str, str, float | None, int | None, int]] = []
 
         def flush() -> None:
@@ -149,28 +161,36 @@ class IndexWorker(QThread):
                 self.db.add_many(batch)
                 batch.clear()
 
-        for root in self.roots:
-            for path, name, kind, mtime, size in _walk(root, self._stop):
-                batch.append((path, name, kind, mtime, size, scan_id))
-                count += 1
-                if len(batch) >= BATCH_SIZE:
-                    flush()
-                    self.progress.emit(count)
+        self.db.bulk_mode(True)
+        try:
+            for root in self.roots:
+                for path, name, kind, mtime, size in _walk(root, self._stop):
+                    batch.append((path, name, kind, mtime, size, scan_id))
+                    count += 1
+                    if len(batch) >= BATCH_SIZE:
+                        flush()
+                        self.progress.emit(count)
+                    if self._stop.is_set():
+                        break
                 if self._stop.is_set():
                     break
-            if self._stop.is_set():
-                break
 
-        if not self._stop.is_set():
-            for path, name, kind, mtime, size in _start_menu_apps():
-                batch.append((path, name, kind, mtime, size, scan_id))
-                count += 1
-            for path, name, kind, mtime, size in _uwp_apps():
-                batch.append((path, name, kind, mtime, size, scan_id))
-                count += 1
-            flush()
-            self.db.purge_stale(scan_id)
-            self.db.set_last_scan()
+            if not self._stop.is_set():
+                for path, name, kind, mtime, size in _start_menu_apps():
+                    batch.append((path, name, kind, mtime, size, scan_id))
+                    count += 1
+                for path, name, kind, mtime, size in _uwp_apps():
+                    batch.append((path, name, kind, mtime, size, scan_id))
+                    count += 1
+                flush()
+                completed = True
+        finally:
+            self.db.bulk_mode(False)  # restore triggers + rebuild the FTS index
+
+        if completed:
+            self.db.finish_scan(scan_id)
             self.db.shrink_memory()
-
-        self.finished_scan.emit(count)
+            logger.info("scan %s finished: %s entries", scan_id, count)
+            self.finished_scan.emit(count)
+        else:
+            logger.info("scan %s interrupted after %s entries - will resume", scan_id, count)
