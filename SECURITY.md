@@ -15,13 +15,17 @@ a few days.
 
 ## Security Design
 
-Lumispot is a local desktop tool. It is built to run fully offline:
+Lumispot is a local desktop tool. Everything happens on your machine:
 
-- **No network access.** There is no networking code in the application -
-  no telemetry, no analytics, no auto-updater, no remote configuration.
 - **Local data only.** The search index is stored in
   `%LOCALAPPDATA%\Lumispot\index.db` on your own machine. Nothing is
   uploaded or synchronized anywhere.
+- **One optional network access: the update check.** Once a day (and at
+  startup) Lumispot may query the public GitHub releases API
+  (`api.github.com`) for the latest version number. It sends no personal
+  data, is read-only, and can be disabled from the tray menu
+  (*Check for updates*). There is no telemetry, analytics, remote
+  configuration or auto-downloading of code.
 - **Metadata only.** The indexer reads file and folder *names, paths,
   types and modification times*. It never opens or reads the contents of
   your files.

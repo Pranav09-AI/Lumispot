@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.1.0 - 2026-12-20
+
+### Added
+
+- **Size filters**: `>10gb`, `<1mb`, `size:` prefix, combined with names
+  (`video >100mb`); file sizes are shown in results and pure size queries
+  list the largest files first
+- **Update check**: notifies via the tray when a new GitHub release exists,
+  with a download link; toggleable from the tray
+- **Memory trimming**: working set drops to ~1 MB after the bar is idle in
+  the tray (measured 85.6 MB → 1.3 MB)
+- Icon cache is bounded; SQLite caches are released after scans
+
+### Changed
+
+- Removed the Windows-key hotkey - Alt+Space only (user feedback)
+
+### Fixed
+
+- Crash when upgrading an index from v1.0.0 (`no such column: size`)
+
 ## v1.0.0 - 2026-12-15
 
 ### Added

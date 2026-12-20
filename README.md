@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(64--bit)-0078D4?logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.1.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
 </p>
 
@@ -25,19 +25,21 @@ background indexer. Lumispot keeps **its own index** in SQLite and answers
 queries in **milliseconds**, entirely on your machine.
 
 - 🔎 **Instant** - sub-millisecond exact hits, fuzzy fallback in milliseconds
-- 🪶 **Lightweight** - ~25 MB idle, 0% CPU when parked in the tray
-- 🔒 **Private** - zero network code: no telemetry, no analytics, nothing leaves your PC
+- 🪶 **Lightweight** - working set trims to a few MB when idle in the tray
+- 🔒 **Private** - fully local: no telemetry, no analytics, nothing leaves your PC
 
 ## Features
 
-- **Global hotkey** - <kbd>Alt</kbd>+<kbd>Space</kbd>, or a lone tap of the <kbd>Win</kbd> key (like <kbd>⌘</kbd> on Mac)
+- **Global hotkey** - <kbd>Alt</kbd>+<kbd>Space</kbd> opens Lumispot anywhere
 - **Whole-drive search** across files, folders and apps
 - **Fuzzy matching** - typos and initials still find results (`spotlgiht`, `telgram`, `sp`)
+- **Size filters** - `>10gb`, `<1mb`, `video >100mb`; file sizes shown in results
 - **Mac-style grouped results** - Applications, Settings, Media, Documents, Folders
 - **Windows Settings pages** - type `display`, `bluetooth`, `wifi`… and jump straight there
 - **Microsoft Store / UWP apps** with their real icons, plus language badges for code files
 - **Live index** - new and deleted files update in real time (file system watcher)
 - **System tray app** - starts with Windows, single instance, always warm
+- **Update check** - notifies you when a new release is out (can be turned off)
 - **System clutter excluded** - `C:\Windows`, `AppData`, hidden/system files
 
 ## Install
@@ -66,39 +68,40 @@ python -m venv .venv
 
 | Key | Action |
 |---|---|
-| <kbd>Alt</kbd>+<kbd>Space</kbd> / tap <kbd>Win</kbd> | Open or close Lumispot |
+| <kbd>Alt</kbd>+<kbd>Space</kbd> | Open or close Lumispot |
 | Type | Search - results update instantly |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move through results (skips section headers) |
 | <kbd>Enter</kbd> | Open the selected file / app / settings page |
 | <kbd>Esc</kbd> | Close the bar |
 
-Right-click the tray icon for **Start with Windows** and **Show all file types**.
+Right-click the tray icon for **Start with Windows**, **Show all file types** and **Check for updates**.
 
 ## Build the .exe
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\pyinstaller.exe --noconsole --name Lumispot --icon assets\logo.ico --add-data "assets\fonts;assets\fonts" main.py
+.venv\Scripts\pyinstaller.exe --clean --noconsole --name Lumispot --icon assets\logo.ico --add-data "assets\fonts;assets\fonts" main.py
 ```
 
 The app lands in `dist\Lumispot\Lumispot.exe` (keep the whole folder together).
-For a single portable file, add `--onefile`.
+For a single portable file, add `--onefile`. Use `--clean` for release builds -
+an incremental build can drop the SSL libraries the update check needs.
 
 ## How it works
 
 ```
-main.py                        tray icon, hotkeys, wiring
+main.py                        tray icon, hotkey, wiring
 lumispot/
 ├── config.py                  paths, exclusions, font, settings
 ├── core/
-│   ├── db.py                  SQLite + FTS5 index, two-stage search
-│   ├── indexer.py             background drive scanner (files, apps, settings)
+│   ├── db.py                  SQLite + FTS5 index, two-stage search, size filters
+│   ├── indexer.py             background drive scanner (files, apps)
 │   ├── watcher.py             live index updates from file system events
 │   ├── filetypes.py           extension → category (media, code, …)
 │   ├── settings_catalog.py    Windows Settings pages (ms-settings: URIs)
 │   ├── launcher.py            opens files, apps and URIs
-│   ├── autostart.py           "Start with Windows" registry entry
-│   └── win_key.py             lone Win-key tap detection (keyboard hook)
+│   ├── updates.py             GitHub release check (the only network access)
+│   └── autostart.py           "Start with Windows" registry entry
 └── ui/
     ├── spotlight.py           the floating search window
     ├── icons.py               icon badges and caching
@@ -110,14 +113,17 @@ lumispot/
 1. On first launch the indexer walks every fixed drive (system folders
    excluded) and stores each path in SQLite with an FTS5 full-text index.
 2. Typing queries that index: exact matches first, then fuzzy candidates
-   ranked by similarity (rapidfuzz), grouped by type.
+   ranked by similarity (rapidfuzz), grouped by type. `>10gb`-style tokens
+   become size filters.
 3. A file system watcher keeps the index fresh; a full rescan runs every few
    hours as a safety net.
 
 ## Security
 
-Lumispot runs fully offline: no network access, no telemetry, metadata-only
-indexing, standard user privileges. Details in [SECURITY.md](SECURITY.md).
+Lumispot runs locally: no telemetry, metadata-only indexing, standard user
+privileges. The only network access is the optional update check against the
+public GitHub API (can be disabled in the tray). Details in
+[SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
@@ -125,8 +131,9 @@ indexing, standard user privileges. Details in [SECURITY.md](SECURITY.md).
 - [x] Live index updates (file system watcher)
 - [x] Searchable Windows Settings pages
 - [x] Mac-style grouped results
+- [x] Size filters - `>10gb`, `video >100mb`
+- [x] In-app update notifications
 - [ ] URL quick-open - type `youtube.com` and press Enter
-- [ ] Size filters - `>10gb`, `video >100mb`
 - [ ] Settings window (custom excludes, theme)
 - [ ] Path navigation - open `C:\some\path` directly
 
