@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.5.0 - 2026-12-21
+
+### Added
+
+- **Calculator**: type an expression (`2+2*3`, `(5+3)*2`, `2^10`) and the
+  result appears at the top - press Enter to copy it. Parsed safely with
+  `ast`, never `eval()`.
+- **App aliases**: search apps by the name you actually remember -
+  `chrome` -> Google Chrome, `vs code` / `vscode` / `vsc` -> Visual Studio
+  Code. Acronyms and last words are generated automatically from app names.
+
 ## v1.1.1 - 2026-12-20
 
 ### Fixed
