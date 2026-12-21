@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumispot.config import MAX_RESULTS
+from lumispot.core.calculator import evaluate
 from lumispot.core.db import IndexDB, format_size, parse_size_filter
 from lumispot.core.filetypes import CODE_EXTENSIONS, category, extension
 from lumispot.core.launcher import open_path
@@ -29,6 +30,7 @@ ANIMATION_MS = 180
 PILL_RADIUS = 30  # half of COLLAPSED_HEIGHT = full pill
 
 GROUP_TITLES = [
+    ("calc", "Calculator"),
     ("app", "Applications"),
     ("setting", "Settings"),
     ("media", "Media"),
@@ -303,6 +305,12 @@ class SpotlightWindow(QWidget):
         grouped: dict[str, list[tuple[str, str, str, int | None]]] = {}
         for path, name, kind, size in rows:
             grouped.setdefault(category(path, kind), []).append((path, name, kind, size))
+        calc_query = remaining if size_filter is not None else text
+        result = evaluate(calc_query)
+        if result is not None:
+            grouped["calc"] = [
+                (f"calc:{result}", f"{calc_query.strip()} = {result}", "calc", None)
+            ]
         settings = search_pages(text, PER_GROUP)
         if settings:
             grouped["setting"] = [(uri, name, kind, None) for uri, name, kind in settings]
@@ -356,6 +364,8 @@ class SpotlightWindow(QWidget):
 
     def _path_of(self, item: QListWidgetItem) -> str:
         path = item.data(Qt.UserRole) or ""
+        if path.startswith("calc:"):
+            return "Press Enter to copy the result"
         if path.startswith(("ms-settings:", "windowsdefender:")):
             return "Windows Settings"
         # show the parent folder, more useful than the full path for a file
@@ -365,7 +375,9 @@ class SpotlightWindow(QWidget):
         if item is None or not item.flags() & Qt.ItemIsSelectable:
             return
         path = item.data(Qt.UserRole)
-        if path:
+        if path and path.startswith("calc:"):
+            QGuiApplication.clipboard().setText(path.split(":", 1)[1])
+        elif path:
             open_path(path)
         self.hide()
 

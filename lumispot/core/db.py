@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS files (
 
 CREATE INDEX IF NOT EXISTS idx_files_scan ON files(scan_id);
 
+CREATE TABLE IF NOT EXISTS app_aliases (
+    alias  TEXT NOT NULL,   -- 'chrome', 'vsc', 'vs code'...
+    target TEXT NOT NULL,   -- path of the shortcut to launch
+    PRIMARY KEY (alias, target)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
     name,
     content='files',
@@ -244,6 +250,15 @@ class IndexDB:
                     (path, _like_escape(path) + "\\\\%"),
                 )
 
+    def add_aliases(self, rows: list[tuple[str, str]]) -> None:
+        """Remember alternative names for apps ('chrome' -> Google Chrome)."""
+        conn = self._conn()
+        with conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO app_aliases(alias, target) VALUES (?, ?)",
+                rows,
+            )
+
     def count(self) -> int:
         return self._conn().execute("SELECT COUNT(*) FROM files").fetchone()[0]
 
@@ -285,7 +300,7 @@ class IndexDB:
 
         exact = self._fts_search(tokens, limit, size_filter)
         if len(exact) >= limit:
-            return exact
+            return self._with_aliases(text, exact, limit)
 
         seen = {row[0] for row in exact}
         query = remaining.strip().lower()
@@ -304,7 +319,37 @@ class IndexDB:
         merged = exact + [
             (path, name, kind, size) for _s, path, name, kind, size in ranked
         ]
+        return self._with_aliases(text, merged[:limit], limit)
+
+    def _with_aliases(
+        self, text: str, rows: list[tuple[str, str, str, int | None]], limit: int
+    ) -> list[tuple[str, str, str, int | None]]:
+        """Put app alias hits ('chrome', 'vs code') above regular results."""
+        aliases = self._alias_targets(text)
+        if not aliases:
+            return rows
+        alias_paths = {row[0] for row in aliases}
+        merged = aliases + [row for row in rows if row[0] not in alias_paths]
         return merged[:limit]
+
+    def _alias_targets(self, text: str) -> list[tuple[str, str, str, int | None]]:
+        query = text.strip().lower()
+        if not query:
+            return []
+        conn = self._conn()
+        targets = conn.execute(
+            "SELECT DISTINCT target FROM app_aliases "
+            "WHERE alias LIKE ? || '%' ORDER BY length(alias) LIMIT 5",
+            (query,),
+        ).fetchall()
+        rows = []
+        for (target,) in targets:
+            row = conn.execute(
+                "SELECT path, name, kind, size FROM files WHERE path = ?", (target,)
+            ).fetchone()
+            if row:
+                rows.append(row)
+        return rows
 
     def _size_search(
         self, operator: str, threshold: int, limit: int

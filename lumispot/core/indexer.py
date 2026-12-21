@@ -3,6 +3,7 @@
 import ctypes
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -127,6 +128,36 @@ def _uwp_apps():
             yield f"shell:AppsFolder\\{app_id}", name, "app", None, None
 
 
+_APP_ALIASES = {
+    "visual studio code": ["vs code", "vscode", "code"],
+    "google chrome": ["chrome"],
+    "microsoft edge": ["edge"],
+    "microsoft word": ["word"],
+    "microsoft excel": ["excel"],
+    "microsoft powerpoint": ["powerpoint"],
+    "microsoft outlook": ["outlook", "mail"],
+    "microsoft teams": ["teams"],
+    "windows terminal": ["terminal"],
+    "microsoft store": ["store"],
+    "snipping tool": ["snip"],
+}
+
+
+def _aliases_for(name: str) -> set[str]:
+    """Alternative names people actually type for an app."""
+    lowered = name.lower().strip()
+    aliases: set[str] = set()
+    words = [word for word in re.split(r"[\s\-_]+", lowered) if word]
+    if len(words) > 1:
+        acronym = "".join(word[0] for word in words)
+        if len(acronym) >= 2:
+            aliases.add(acronym)
+        aliases.add(words[-1])  # 'Google Chrome' -> 'chrome'
+    aliases.update(_APP_ALIASES.get(lowered, []))
+    aliases.discard(lowered)
+    return {alias for alias in aliases if len(alias) >= 2}
+
+
 class IndexWorker(QThread):
     """Runs one full scan of all drives in the background."""
 
@@ -176,13 +207,17 @@ class IndexWorker(QThread):
                     break
 
             if not self._stop.is_set():
-                for path, name, kind, mtime, size in _start_menu_apps():
-                    batch.append((path, name, kind, mtime, size, scan_id))
-                    count += 1
-                for path, name, kind, mtime, size in _uwp_apps():
+                apps = list(_start_menu_apps()) + list(_uwp_apps())
+                for path, name, kind, mtime, size in apps:
                     batch.append((path, name, kind, mtime, size, scan_id))
                     count += 1
                 flush()
+                alias_rows = [
+                    (alias, path)
+                    for path, name, _kind, _mtime, _size in apps
+                    for alias in _aliases_for(name)
+                ]
+                self.db.add_aliases(alias_rows)
                 completed = True
         finally:
             self.db.bulk_mode(False)  # restore triggers + rebuild the FTS index

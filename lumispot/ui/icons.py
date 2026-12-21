@@ -79,7 +79,15 @@ class IconProvider:
             return self._folder_icon()
         if kind == "setting":
             return self._gear_icon()
+        if kind == "calc":
+            return self._calc_icon()
         return self._file_icon(path)
+
+    def _calc_icon(self) -> QIcon:
+        key = "calc:equals"
+        if key not in self._cache:
+            self._cache_icon(key, self._badge("=", "#30D158", "#FFFFFF"))
+        return self._cache[key]
 
     def _gear_icon(self) -> QIcon:
         key = "setting:gear"
