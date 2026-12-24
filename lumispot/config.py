@@ -37,6 +37,3 @@ MAX_RESULTS = 50
 
 # Re-scan the drives automatically if the index is older than this.
 RESCAN_AFTER_HOURS = 6
-
-# Global hotkey: Alt+Space
-HOTKEY_MODIFIERS_ALT = True

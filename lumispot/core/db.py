@@ -6,7 +6,9 @@ import threading
 import time
 from pathlib import Path
 
-from rapidfuzz import fuzz
+# rapidfuzz costs ~150 ms to import and only fuzzy fallbacks need it, so it
+# is pulled in on first use instead of at startup.
+_fuzz = None
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -75,6 +77,35 @@ CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE ON files BEGIN
 END;
 """
 
+# Short queries ('a', 'Sp', 'img') match tens of thousands of rows. Sorting
+# all of them means joining every match to `files` just to read the name -
+# 100-200 ms on the first keystroke of every search. This caps the candidate
+# set instead, and unions the app list back in (only ~150 rows, always cheap)
+# so a launcher never loses its applications.
+_SHORT_QUERY_SQL = """
+    WITH matches AS (
+        SELECT rowid AS id FROM files_fts WHERE files_fts MATCH ?1 LIMIT ?3
+    ),
+    apps AS (
+        SELECT id FROM files
+        WHERE kind = 'app'
+          AND (name LIKE ?5 || '%' ESCAPE '\\' OR name LIKE '% ' || ?5 || '%' ESCAPE '\\')
+    )
+    SELECT f.path, f.name, f.kind, f.size
+    FROM files f
+    JOIN (SELECT id FROM matches UNION SELECT id FROM apps) t ON t.id = f.id
+    ORDER BY
+        CASE
+            WHEN f.name = ?2 COLLATE NOCASE THEN 0
+            WHEN f.name LIKE ?2 || '%' THEN 1
+            ELSE 2
+        END,
+        CASE f.kind WHEN 'app' THEN 0 WHEN 'folder' THEN 1 ELSE 2 END,
+        length(f.name),
+        f.name
+    LIMIT ?4
+"""
+
 _SIZE_PATTERN = re.compile(
     r"(?:size:)?(>=|<=|>|<)\s*(\d+(?:\.\d+)?)\s*(kb|mb|gb|tb|b)\b", re.IGNORECASE
 )
@@ -140,6 +171,11 @@ class IndexDB:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_files_size ON files(size)"
             )
+            # The short-query plan unions the app list back in; without this
+            # the LIKE falls back to a full table scan (~190 ms per keystroke).
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_files_kind ON files(kind)"
+            )
 
     # -- indexing -----------------------------------------------------------
     def begin_scan(self) -> int:
@@ -179,6 +215,8 @@ class IndexDB:
                 "INSERT INTO meta(key, value) VALUES('scan_in_progress', '0') "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
             )
+            # let SQLite re-run the query planner now that the data changed
+            conn.execute("PRAGMA optimize")
 
     def bulk_mode(self, enable: bool) -> None:
         """Skip per-row FTS triggers while bulk inserting, then rebuild once.
@@ -195,27 +233,6 @@ class IndexDB:
             else:
                 conn.executescript(_TRIGGERS)
                 conn.execute("INSERT INTO files_fts(files_fts) VALUES('rebuild')")
-
-    def next_scan_id(self) -> int:
-        conn = self._conn()
-        with conn:
-            row = conn.execute("SELECT value FROM meta WHERE key='scan_id'").fetchone()
-            scan_id = int(row[0]) + 1 if row else 1
-            conn.execute(
-                "INSERT INTO meta(key, value) VALUES('scan_id', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (str(scan_id),),
-            )
-        return scan_id
-
-    def set_last_scan(self, when: float | None = None) -> None:
-        conn = self._conn()
-        with conn:
-            conn.execute(
-                "INSERT INTO meta(key, value) VALUES('last_scan', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (str(when or time.time()),),
-            )
 
     def last_scan(self) -> float:
         row = self._conn().execute(
@@ -234,11 +251,6 @@ class IndexDB:
         conn = self._conn()
         with conn:
             conn.executemany(_UPSERT, rows)
-
-    def purge_stale(self, scan_id: int) -> None:
-        conn = self._conn()
-        with conn:
-            conn.execute("DELETE FROM files WHERE scan_id < ?", (scan_id,))
 
     def delete_paths(self, paths: list[str]) -> None:
         """Remove paths and everything under them (deleted files/folders)."""
@@ -371,6 +383,12 @@ class IndexDB:
     ) -> list[tuple[str, str, str, int | None]]:
         match = " ".join(f'"{token}"*' for token in tokens)
         query = " ".join(tokens)
+        if (
+            size_filter is None
+            and len(tokens) == 1
+            and len(tokens[0]) <= SHORT_QUERY_MAX_LEN
+        ):
+            return self._short_query(tokens[0], limit)
         size_sql = ""
         params: list = [match, query, query]
         if size_filter is not None:
@@ -395,6 +413,19 @@ class IndexDB:
             LIMIT ?
         """
         return self._conn().execute(sql, params).fetchall()
+
+    def _short_query(self, token: str, limit: int) -> list[tuple[str, str, str, int | None]]:
+        """Answer a 1-3 character search without sorting every match.
+
+        The candidate set is capped (past a few thousand rows the ordering of
+        the tail is arbitrary anyway), while apps are unioned back in
+        explicitly - there are only ~150 and they are what a launcher must
+        never drop.
+        """
+        return self._conn().execute(
+            _SHORT_QUERY_SQL,
+            (f'"{token}"*', token, SHORT_QUERY_BOUND, limit, _like_escape(token)),
+        ).fetchall()
 
     def _fuzzy_candidates(
         self, tokens: list[str]
@@ -426,6 +457,10 @@ class IndexDB:
 _KIND_RANK = {"app": 0, "folder": 1, "file": 2}
 FUZZY_THRESHOLD = 62.0
 FUZZY_CANDIDATE_CAP = 3000
+# Single tokens this short match tens of thousands of rows; sorting all of
+# them (join + sort) costs 100-200 ms per keystroke. See _short_query_sql.
+SHORT_QUERY_MAX_LEN = 3
+SHORT_QUERY_BOUND = 5000  # rows of a huge match set worth sorting properly
 
 
 def _size_matches(
@@ -451,14 +486,27 @@ def _is_subsequence(needle: str, haystack: str) -> bool:
 
 
 def _fuzzy_score(query: str, name: str) -> float:
-    """0-100 similarity between what was typed and a file/app name."""
+    """0-100 similarity between what was typed and a file/app name.
+
+    The guards below never change the result: each branch is only skipped
+    when its best possible score can no longer beat what we already have.
+    That keeps rapidfuzz off the hot path for the 3000 candidates a single
+    query can pull in.
+    """
+    global _fuzz
+    if _fuzz is None:
+        from rapidfuzz import fuzz as _fuzz_module
+
+        _fuzz = _fuzz_module
     if name == query:
         return 100.0
-    score = float(fuzz.WRatio(query, name))
-    if name.startswith(query):
-        score = max(score, 82.0)
-    elif len(query) >= 2 and _is_subsequence(query, name):
-        gap_penalty = min(len(name) - len(query), 20) * 0.5
-        score = max(score, 75.0 - gap_penalty)
-    score = max(score, fuzz.partial_ratio(query, name) * 0.85)
+    score = float(_fuzz.WRatio(query, name))
+    if score < 82.0:
+        if name.startswith(query):
+            score = 82.0
+        elif len(query) >= 2 and score < 75.0 and _is_subsequence(query, name):
+            gap_penalty = min(len(name) - len(query), 20) * 0.5
+            score = max(score, 75.0 - gap_penalty)
+    if score < 85.0:  # partial_ratio can never contribute more than 85
+        score = max(score, _fuzz.partial_ratio(query, name) * 0.85)
     return score

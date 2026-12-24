@@ -2,20 +2,20 @@
 
 import ctypes
 import sys
+import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QTimer, Qt
+from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
 from PySide6.QtGui import QAction, QFont, QFontDatabase, QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from lumispot.config import DB_PATH, FONT_FAMILY, FONT_FILES, RESCAN_AFTER_HOURS
 from lumispot.core import autostart
 from lumispot.core.db import IndexDB
-from lumispot.core.indexer import IndexWorker, fixed_drives
-from lumispot.core.updates import UpdateCheck
-from lumispot.core.watcher import LiveIndexer
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.spotlight import SpotlightWindow
+
+_STARTED = time.perf_counter()
 
 WM_HOTKEY = 0x0312
 MOD_ALT = 0x0001
@@ -148,7 +148,7 @@ def main() -> int:
     autostart_action.toggled.connect(toggle_autostart)
 
     # Update checker (the only network access - can be turned off here) ---
-    checkers: dict[str, UpdateCheck] = {}
+    checkers: dict = {}
     pending_update = {"url": ""}
 
     def on_update_found(tag: str, url: str) -> None:
@@ -158,6 +158,8 @@ def main() -> int:
         tray.showMessage("Lumispot", f"New update available: {tag}")
 
     def run_update_check() -> None:
+        from lumispot.core.updates import UpdateCheck  # heavy urllib stack: defer
+
         current = checkers.get("current")
         if current is not None and current.isRunning():
             return
@@ -204,9 +206,11 @@ def main() -> int:
         )
 
     # Indexing ------------------------------------------------------------
-    workers: dict[str, IndexWorker] = {}
+    workers: dict = {}
 
     def start_scan() -> None:
+        from lumispot.core.indexer import IndexWorker, fixed_drives
+
         running = workers.get("current")
         if running is not None and running.isRunning():
             return
@@ -235,6 +239,9 @@ def main() -> int:
         start_scan()
 
     # Live updates: new/deleted files show up without waiting for a rescan.
+    from lumispot.core.indexer import fixed_drives
+    from lumispot.core.watcher import LiveIndexer
+
     live = LiveIndexer(db, fixed_drives())
     live.start()
 
@@ -251,6 +258,11 @@ def main() -> int:
             worker.wait(5000)
 
     app.aboutToQuit.connect(cleanup)
+    import logging
+
+    logging.getLogger("lumispot").info(
+        "ready in %.0f ms (hotkey registered)", (time.perf_counter() - _STARTED) * 1000
+    )
     return app.exec()
 
 
