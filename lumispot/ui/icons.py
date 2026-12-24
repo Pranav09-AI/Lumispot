@@ -3,7 +3,7 @@
 import os
 
 from PySide6.QtCore import QFileInfo, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QFileIconProvider
 
 # extension -> (background, text)
@@ -81,12 +81,36 @@ class IconProvider:
             return self._gear_icon()
         if kind == "calc":
             return self._calc_icon()
+        if kind == "url":
+            return self._globe_icon()
         return self._file_icon(path)
 
     def _calc_icon(self) -> QIcon:
         key = "calc:equals"
         if key not in self._cache:
             self._cache_icon(key, self._badge("=", "#30D158", "#FFFFFF"))
+        return self._cache[key]
+
+    def _globe_icon(self) -> QIcon:
+        key = "url:globe"
+        if key not in self._cache:
+            pm = QPixmap(ICON_SIZE, ICON_SIZE)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.translate(ICON_SIZE / 2.0, ICON_SIZE / 2.0)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#0A84FF"))
+            p.drawEllipse(QPointF(0, 0), 13, 13)
+            pen = QPen(QColor("#FFFFFF"))
+            pen.setWidthF(1.5)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawLine(QPointF(-13, 0), QPointF(13, 0))  # equator
+            p.drawEllipse(QRectF(-6, -13, 12, 26))  # meridian
+            p.drawEllipse(QRectF(-12.4, -7.5, 24.8, 15))  # tropics
+            p.end()
+            self._cache[key] = QIcon(pm)
         return self._cache[key]
 
     def _gear_icon(self) -> QIcon:

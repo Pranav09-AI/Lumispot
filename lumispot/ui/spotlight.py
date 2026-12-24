@@ -19,6 +19,7 @@ from lumispot.core.db import IndexDB, format_size, parse_size_filter
 from lumispot.core.filetypes import CODE_EXTENSIONS, category, extension
 from lumispot.core.launcher import open_path
 from lumispot.core.settings_catalog import search_pages
+from lumispot.core.weburl import detect_url, display_url
 from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
 from lumispot.ui.win_focus import force_foreground
@@ -31,6 +32,7 @@ PILL_RADIUS = 30  # half of COLLAPSED_HEIGHT = full pill
 
 GROUP_TITLES = [
     ("calc", "Calculator"),
+    ("url", "Open"),
     ("app", "Applications"),
     ("setting", "Settings"),
     ("media", "Media"),
@@ -315,6 +317,14 @@ class SpotlightWindow(QWidget):
         if settings:
             grouped["setting"] = [(uri, name, kind, None) for uri, name, kind in settings]
 
+        url = detect_url(text)
+        # a real file with that exact name always wins over opening a browser
+        same_name = text.strip().lower()
+        if url and not any(name.lower() == same_name for _p, name, _k, _s in rows):
+            grouped["url"] = [
+                (f"url:{url}", f"Open {display_url(url)}", "url", None)
+            ]
+
         query = text.strip().lower()
         explicit = extension(query) in CODE_EXTENSIONS or any(
             name.lower() == query for _p, name, _k, _s in rows
@@ -352,7 +362,12 @@ class SpotlightWindow(QWidget):
             item = QListWidgetItem(label)
             item.setIcon(self.icons.for_result(path, kind, name))
             item.setData(Qt.UserRole, path)
-            item.setToolTip(path)
+            if path.startswith("url:"):
+                item.setToolTip(path[4:])
+            elif path.startswith("calc:"):
+                item.setToolTip("Press Enter to copy the result")
+            else:
+                item.setToolTip(path)
             self.list.addItem(item)
             self._selectable.append(item)
 
@@ -366,6 +381,8 @@ class SpotlightWindow(QWidget):
         path = item.data(Qt.UserRole) or ""
         if path.startswith("calc:"):
             return "Press Enter to copy the result"
+        if path.startswith("url:"):
+            return f"{path[4:]}  \u00b7  Press Enter to open in your browser"
         if path.startswith(("ms-settings:", "windowsdefender:")):
             return "Windows Settings"
         # show the parent folder, more useful than the full path for a file
@@ -377,6 +394,8 @@ class SpotlightWindow(QWidget):
         path = item.data(Qt.UserRole)
         if path and path.startswith("calc:"):
             QGuiApplication.clipboard().setText(path.split(":", 1)[1])
+        elif path and path.startswith("url:"):
+            open_path(path[4:])
         elif path:
             open_path(path)
         self.hide()
