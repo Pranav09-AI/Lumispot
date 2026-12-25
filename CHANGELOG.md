@@ -1,5 +1,37 @@
 # Changelog
 
+## v2.0.0 - 2026-12-25
+
+The finished-app release: URL quick-open, a glassmorphism redesign of the
+search bar, and a faster search engine.
+
+### Added
+
+- **URL quick-open**: type a domain (`youtube.com`, `github.com/user/repo`,
+  `localhost:3000`, `192.168.1.5:8080/admin`) and the top result opens it in
+  your default browser. A real file with that exact name always wins. No
+  network code is involved - the address is just handed to your browser.
+- **Copy with Ctrl+C**: copies the selected result's path (or the calculator
+  result / URL) to the clipboard, with an on-screen confirmation.
+- **Round search button**: the glowing button at the bar's right end opens
+  the selected result, like Enter.
+
+### Changed
+
+- **Glassmorphism search bar**: frosted mint pill with a soft painted
+  shadow, dark-green selection, and a window that fits itself to the number
+  of results instead of using a fixed-height card.
+- **Mouse interaction**: hovering a result moves the selection to it, and
+  clicking opens it (group headers are click-proof).
+- **Search speed on large indexes**: 1-3 character queries - the first
+  keystrokes of every search - no longer sort ~100k matches. They run
+  through a capped candidate set with the app list unioned back in (apps
+  can never be dropped), several times faster at identical quality.
+- **Startup**: the Alt+Space hotkey is live in ~0.3 s instead of ~1.7 s -
+  the update checker, file watcher, indexer and rapidfuzz now load lazily
+  after the hotkey is registered.
+- Dead code removed (`next_scan_id`, `purge_stale`, unused config/imports).
+
 ## v1.5.0 - 2026-12-21
 
 ### Added

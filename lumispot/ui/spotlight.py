@@ -1,14 +1,17 @@
 """The floating Spotlight-style search window."""
 
-from PySide6.QtCore import QEvent, QEasingCurve, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPixmap
+from PySide6.QtCore import QEvent, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListView,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -20,15 +23,16 @@ from lumispot.core.filetypes import CODE_EXTENSIONS, category, extension
 from lumispot.core.launcher import open_path
 from lumispot.core.settings_catalog import search_pages
 from lumispot.core.weburl import detect_url, display_url
-from lumispot.ui.branding import draw_logo
 from lumispot.ui.icons import IconProvider
 from lumispot.ui.win_focus import force_foreground
 
-WINDOW_WIDTH = 640
-COLLAPSED_HEIGHT = 60
-EXPANDED_HEIGHT = 420
+WINDOW_WIDTH = 440
+COLLAPSED_HEIGHT = 76
+EXPANDED_HEIGHT = 460  # cap - the window shrinks to fit fewer results
 ANIMATION_MS = 180
-PILL_RADIUS = 30  # half of COLLAPSED_HEIGHT = full pill
+PILL_RADIUS = 38  # half of COLLAPSED_HEIGHT = full pill (frame corner radius)
+SEARCH_BUTTON_SIZE = 56  # the round button at the bar's right end
+SHADOW_MARGIN = 30  # transparent room around the frame for its painted shadow
 
 GROUP_TITLES = [
     ("calc", "Calculator"),
@@ -47,44 +51,119 @@ MIN_VISIBLE = 3  # show code/other only when there are fewer good results than t
 
 STYLE = """
 #container {
-    background-color: rgba(28, 28, 32, 0.98);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 30px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(255, 255, 255, 0.92), stop:0.55 rgba(243, 250, 240, 0.94),
+        stop:1 rgba(228, 243, 225, 0.95));
+    border: 1px solid rgba(110, 140, 115, 0.38);
+    border-radius: 38px;
 }
 QLineEdit {
     background: transparent;
     border: none;
-    color: #f2f2f7;
-    font-size: 18px;
+    color: #14231a;
+    font-size: 20px;
+    font-weight: 500;
     padding: 6px 4px;
-    selection-background-color: rgba(10, 132, 255, 0.6);
+    selection-background-color: rgba(21, 128, 61, 0.75);
 }
 QListWidget {
     background: transparent;
     border: none;
-    color: #e5e5ea;
+    color: #21332a;
     font-size: 13px;
     outline: none;
 }
 QListWidget::item {
     padding: 6px 10px;
-    border-radius: 8px;
+    border-radius: 10px;
+}
+QListWidget::item:hover {
+    background: rgba(21, 128, 61, 0.10);
 }
 QListWidget::item:selected {
-    background: rgba(10, 132, 255, 0.35);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 rgba(18, 101, 58, 0.96), stop:1 rgba(8, 52, 30, 0.96));
     color: #ffffff;
 }
 QFrame#separator {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(20, 46, 32, 0.12);
     border: none;
     max-height: 1px;
 }
 QLabel#path {
-    color: rgba(235, 235, 245, 0.45);
+    color: rgba(20, 46, 32, 0.58);
     font-size: 11px;
     padding: 2px 8px;
 }
+QScrollBar:vertical {
+    background: transparent;
+    border: none;
+    width: 10px;
+    margin: 6px 2px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(20, 46, 32, 0.28);
+    border-radius: 4px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(21, 128, 61, 0.8);
+}
+QScrollBar::groove:vertical,
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: transparent;
+    border: none;
+    height: 0;
+    width: 0;
+}
 """
+
+
+def _search_button_pixmap(size: int = SEARCH_BUTTON_SIZE) -> QPixmap:
+    """Dark circular search button with a green glow, for the bar's right end.
+
+    Drawn in a 36-unit space and scaled to ``size`` logical pixels (2x
+    supersampled, then downscaled so the glyph stays crisp).
+    """
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(2.0 * size / 36.0, 2.0 * size / 36.0)
+    cx = cy = 18.0
+    # soft green glow bleeding into the pill
+    painter.setPen(Qt.NoPen)
+    for radius, alpha in ((17.0, 24), (15.5, 38), (14.0, 60)):
+        painter.setBrush(QColor(46, 204, 113, alpha))
+        painter.drawEllipse(QPointF(cx, cy), radius, radius)
+    # dark core
+    painter.setBrush(QColor("#0A2B1B"))
+    painter.drawEllipse(QPointF(cx, cy), 13.5, 13.5)
+    # magnifier glyph
+    pen = QPen(QColor("#FFFFFF"), 2.4)
+    pen.setCapStyle(Qt.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    painter.drawEllipse(QPointF(cx - 1.4, cy - 1.4), 4.2, 4.2)
+    painter.drawLine(QPointF(cx + 1.6, cy + 1.6), QPointF(cx + 5.4, cy + 5.4))
+    painter.end()
+    # Drawn at 2x and downscaled so the glyph stays crisp at display size.
+    return pixmap.scaled(size, size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
+class ResultList(QListWidget):
+    """A result list that reports its real height.
+
+    QListWidget::sizeHint() answers a fixed 256x192 no matter how many rows
+    it holds, which would keep the window from ever shrinking to fit.
+    """
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt naming
+        rows = sum(self.sizeHintForRow(row) for row in range(self.count()))
+        return QSize(super().sizeHint().width(), max(rows, 0))
 
 
 class SpotlightWindow(QWidget):
@@ -105,15 +184,17 @@ class SpotlightWindow(QWidget):
         self._trim_timer.setSingleShot(True)
         self._trim_timer.setInterval(30_000)
         self._trim_timer.timeout.connect(self._trim_memory)
-        self.setFixedWidth(WINDOW_WIDTH)
-        self.setFixedHeight(COLLAPSED_HEIGHT)
+        self.setFixedWidth(WINDOW_WIDTH + 2 * SHADOW_MARGIN)
+        self.setFixedHeight(COLLAPSED_HEIGHT + 2 * SHADOW_MARGIN)
         self._build_ui()
         self._build_animations()
 
     # -- construction -------------------------------------------------------
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(
+            SHADOW_MARGIN, SHADOW_MARGIN, SHADOW_MARGIN, SHADOW_MARGIN
+        )
 
         self.frame = QFrame(self)
         self.frame.setObjectName("container")
@@ -125,22 +206,48 @@ class SpotlightWindow(QWidget):
 
         self.search = QLineEdit(self.frame)
         self.search.setPlaceholderText("Lumispot search\u2026")
-        logo = QPixmap.fromImage(draw_logo(64)).scaled(
-            20, 20, Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        self.search.addAction(QIcon(logo), QLineEdit.LeadingPosition)
+        palette = self.search.palette()
+        palette.setColor(QPalette.PlaceholderText, QColor(20, 46, 32, 105))
+        self.search.setPalette(palette)
         self.search.textChanged.connect(self._on_text)
         self.search.installEventFilter(self)
-        lay.addWidget(self.search)
+
+        # round search button at the bar's right end (acts like Enter);
+        # a real button, not a line-edit action - those render tiny (~16px)
+        self.search_button = QPushButton(self.frame)
+        self.search_button.setFixedSize(SEARCH_BUTTON_SIZE, SEARCH_BUTTON_SIZE)
+        self.search_button.setFocusPolicy(Qt.NoFocus)
+        self.search_button.setCursor(Qt.PointingHandCursor)
+        self.search_button.setToolTip("Open the selected result")
+        self.search_button.setIcon(QIcon(_search_button_pixmap()))
+        self.search_button.setIconSize(QSize(SEARCH_BUTTON_SIZE, SEARCH_BUTTON_SIZE))
+        self.search_button.setFlat(True)
+        self.search_button.clicked.connect(self._open_current)
+
+        search_row = QWidget(self.frame)
+        row_layout = QHBoxLayout(search_row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(8)
+        row_layout.addWidget(self.search, 1)
+        row_layout.addWidget(self.search_button, 0, Qt.AlignVCenter)
+        lay.addWidget(search_row)
 
         self.separator = QFrame(self.frame)
         self.separator.setObjectName("separator")
         self.separator.hide()
         lay.addWidget(self.separator)
 
-        self.list = QListWidget(self.frame)
+        self.list = ResultList(self.frame)
         self.list.setIconSize(QSize(18, 18))
+        # the search box keeps the keyboard no matter where the mouse is
+        self.list.setFocusPolicy(Qt.NoFocus)
+        self.list.setMouseTracking(True)
+        self.list.viewport().setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.list.itemActivated.connect(self._open_item)
+        self.list.itemClicked.connect(self._open_item)
+        self.list.entered.connect(self._on_hover)
         self.list.currentItemChanged.connect(self._on_current_changed)
         self.list.hide()
         lay.addWidget(self.list, 1)
@@ -172,9 +279,10 @@ class SpotlightWindow(QWidget):
 
     # -- expand / collapse --------------------------------------------------
     def _animate_height(self, target: int) -> None:
+        # target is the pill height; the window adds the shadow margins
         self._height_anim.stop()
         self._height_anim.setStartValue(self.height())
-        self._height_anim.setEndValue(target)
+        self._height_anim.setEndValue(target + 2 * SHADOW_MARGIN)
         self._height_anim.start()
 
     def _animate_fade(self, target: float) -> None:
@@ -183,15 +291,39 @@ class SpotlightWindow(QWidget):
         self._fade_anim.setEndValue(target)
         self._fade_anim.start()
 
+    def _content_height(self) -> int:
+        """Pill height that fits the current results, up to the cap.
+
+        Computed from the children directly: QLayout caches its size hint
+        (per layout and per item) and never notices the list growing or
+        shrinking between queries.
+        """
+        lay = self.frame.layout()
+        children = (
+            # the search row is as tall as the round button, not the text field
+            max(self.search.sizeHint().height(), SEARCH_BUTTON_SIZE)
+            + max(self.separator.sizeHint().height(), 1)
+            + self.list.sizeHint().height()  # ResultList: the real height
+            + self.path_label.sizeHint().height()
+        )
+        hint = (
+            lay.contentsMargins().top()
+            + lay.contentsMargins().bottom()
+            + children
+            + lay.spacing() * 3  # gaps between the four children
+        )
+        return max(COLLAPSED_HEIGHT, min(EXPANDED_HEIGHT, hint))
+
     def _expand(self) -> None:
-        if self._expanded:
-            return
-        self._expanded = True
         self.list.show()
         self.separator.show()
         self.path_label.show()
-        self._animate_height(EXPANDED_HEIGHT)
-        self._animate_fade(1.0)
+        target = self._content_height()
+        if not self._expanded:
+            self._expanded = True
+            self._animate_fade(1.0)
+        if self.height() != target + 2 * SHADOW_MARGIN:
+            self._animate_height(target)
 
     def _collapse(self) -> None:
         if not self._expanded:
@@ -207,7 +339,7 @@ class SpotlightWindow(QWidget):
         self._height_anim.stop()
         self._fade_anim.stop()
         self._expanded = False
-        self.setFixedHeight(COLLAPSED_HEIGHT)
+        self.setFixedHeight(COLLAPSED_HEIGHT + 2 * SHADOW_MARGIN)
         self._opacity.setOpacity(0.0)
         self.list.hide()
         self.separator.hide()
@@ -251,6 +383,26 @@ class SpotlightWindow(QWidget):
         self.raise_()
         force_foreground(int(self.winId()))
         self.search.setFocus(Qt.ActiveWindowFocusReason)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        """Soft shadow around the pill, painted in the window margin.
+
+        Hand-painted because a QGraphicsDropShadowEffect on the frame
+        composites the whole subtree offset, spilling rows past the pill.
+        """
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        base = QRectF(self.frame.geometry()).translated(0, 6)
+        for layer in range(12, 0, -1):
+            grow = layer * 2.0
+            radius = PILL_RADIUS + grow
+            painter.setBrush(QColor(0, 0, 0, 9))
+            painter.drawRoundedRect(
+                base.adjusted(-grow, -grow, grow, grow), radius, radius
+            )
+        painter.end()
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
         self.search.clear()
@@ -302,6 +454,8 @@ class SpotlightWindow(QWidget):
             if rows:
                 self._add_group("Largest files", rows)
                 self._expand()
+            else:
+                self._collapse()
             return
 
         grouped: dict[str, list[tuple[str, str, str, int | None]]] = {}
@@ -347,6 +501,11 @@ class SpotlightWindow(QWidget):
         if self._selectable:
             self.list.setCurrentItem(self._selectable[0])
             self._expand()
+            # selecting while the list was still collapsed can leave it
+            # scrolled past the group header
+            self.list.scrollToTop()
+        else:
+            self._collapse()
 
     def _add_group(self, title: str, entries: list[tuple[str, str, str, int | None]]) -> None:
         header = QListWidgetItem(title.upper())
@@ -355,7 +514,7 @@ class SpotlightWindow(QWidget):
         font.setPointSize(8)
         font.setBold(True)
         header.setFont(font)
-        header.setForeground(QColor(150, 150, 160))
+        header.setForeground(QColor(96, 118, 102))
         self.list.addItem(header)
         for path, name, kind, size in entries:
             label = name if size is None else f"{name}   \u00b7   {format_size(size)}"
@@ -365,9 +524,9 @@ class SpotlightWindow(QWidget):
             if path.startswith("url:"):
                 item.setToolTip(path[4:])
             elif path.startswith("calc:"):
-                item.setToolTip("Press Enter to copy the result")
+                item.setToolTip("Press Enter or Ctrl+C to copy the result")
             else:
-                item.setToolTip(path)
+                item.setToolTip(f"{path}\nCtrl+C to copy the path")
             self.list.addItem(item)
             self._selectable.append(item)
 
@@ -380,13 +539,19 @@ class SpotlightWindow(QWidget):
     def _path_of(self, item: QListWidgetItem) -> str:
         path = item.data(Qt.UserRole) or ""
         if path.startswith("calc:"):
-            return "Press Enter to copy the result"
+            return "Press Enter or Ctrl+C to copy the result"
         if path.startswith("url:"):
             return f"{path[4:]}  \u00b7  Press Enter to open in your browser"
         if path.startswith(("ms-settings:", "windowsdefender:")):
             return "Windows Settings"
         # show the parent folder, more useful than the full path for a file
         return path.rsplit("\\", 1)[0] if "\\" in path else path
+
+    def _open_current(self) -> None:
+        """The search button acts like Enter on the selected row."""
+        current = self.list.currentItem()
+        if current is not None:
+            self._open_item(current)
 
     def _open_item(self, item: QListWidgetItem) -> None:
         if item is None or not item.flags() & Qt.ItemIsSelectable:
@@ -412,12 +577,52 @@ class SpotlightWindow(QWidget):
                 self.list.setCurrentRow(row)
                 return
 
+    def _on_hover(self, index) -> None:
+        """Selection follows the mouse, the way Spotlight does it."""
+        if not index.isValid():
+            return
+        item = self.list.itemFromIndex(index)
+        if item is not None and item.flags() & Qt.ItemIsSelectable:
+            self.list.setCurrentItem(item)
+
+    def _copy_current(self) -> bool:
+        """Ctrl+C: put the selected row's path (or result) on the clipboard."""
+        item = self.list.currentItem()
+        if item is None or not item.flags() & Qt.ItemIsSelectable:
+            return False
+        raw = item.data(Qt.UserRole) or ""
+        if raw.startswith("calc:"):
+            text = raw.split(":", 1)[1]
+        elif raw.startswith("url:"):
+            text = raw[4:]
+        else:
+            text = raw
+        QGuiApplication.clipboard().setText(text)
+        self.path_label.setText("Copied to clipboard")
+        QTimer.singleShot(1200, self._restore_path_label)
+        return True
+
+    def _restore_path_label(self) -> None:
+        if not self.isVisible():
+            return
+        current = self.list.currentItem()
+        if current is not None and current.flags() & Qt.ItemIsSelectable:
+            self.path_label.setText(self._path_of(current))
+
     # -- event handling -----------------------------------------------------
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt naming
         if obj is self.search and event.type() == QEvent.KeyPress:
             key = event.key()
             if key == Qt.Key_Escape:
                 self.hide()
+                return True
+            if (
+                key == Qt.Key_C
+                and event.modifiers() & Qt.ControlModifier
+                # leave Ctrl+C alone when the query itself is selected
+                and not self.search.hasSelectedText()
+                and self._copy_current()
+            ):
                 return True
             if key == Qt.Key_Down:
                 self._move_selection(1)

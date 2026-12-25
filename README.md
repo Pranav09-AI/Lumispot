@@ -12,8 +12,16 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(64--bit)-0078D4?logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/version-1.5.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.0.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hero.png" alt="Lumispot search bar" width="720">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/results.png" alt="Lumispot results" width="540">
 </p>
 
 ---
@@ -33,6 +41,10 @@ queries in **milliseconds**, entirely on your machine.
 - **Global hotkey** - <kbd>Alt</kbd>+<kbd>Space</kbd> opens Lumispot anywhere
 - **Whole-drive search** across files, folders and apps
 - **Fuzzy matching** - typos and initials still find results (`spotlgiht`, `telgram`, `sp`)
+- **Calculator** - type `2+2*3`, press Enter to copy the result
+- **URL quick-open** - type `youtube.com` or `localhost:3000`, press Enter to open it in your browser
+- **App aliases** - `chrome`, `vs code` find the apps you actually mean
+- **Mouse-friendly** - hover to select, click to open, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the selected path
 - **Size filters** - `>10gb`, `<1mb`, `video >100mb`; file sizes shown in results
 - **Mac-style grouped results** - Applications, Settings, Media, Documents, Folders
 - **Windows Settings pages** - type `display`, `bluetooth`, `wifi`… and jump straight there
@@ -72,6 +84,7 @@ python -m venv .venv
 | Type | Search - results update instantly |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move through results (skips section headers) |
 | <kbd>Enter</kbd> | Open the selected file / app / settings page |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copy the selected result's path (or calculator result) |
 | <kbd>Esc</kbd> | Close the bar |
 
 Right-click the tray icon for **Start with Windows**, **Show all file types** and **Check for updates**.
@@ -98,6 +111,8 @@ lumispot/
 │   ├── indexer.py             background drive scanner (files, apps)
 │   ├── watcher.py             live index updates from file system events
 │   ├── filetypes.py           extension → category (media, code, …)
+│   ├── calculator.py          safe arithmetic evaluated in the search bar
+│   ├── weburl.py              domain/URL detection for quick-open
 │   ├── settings_catalog.py    Windows Settings pages (ms-settings: URIs)
 │   ├── launcher.py            opens files, apps and URIs
 │   ├── updates.py             GitHub release check (the only network access)
@@ -133,7 +148,7 @@ public GitHub API (can be disabled in the tray). Details in
 - [x] Mac-style grouped results
 - [x] Size filters - `>10gb`, `video >100mb`
 - [x] In-app update notifications
-- [ ] URL quick-open - type `youtube.com` and press Enter
+- [x] URL quick-open - type `youtube.com` and press Enter
 - [ ] Settings window (custom excludes, theme)
 - [ ] Path navigation - open `C:\some\path` directly
 
