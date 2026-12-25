@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero.png" alt="Lumispot search bar" width="720">
+  <img src="docs/screenshots/hero.png" alt="Lumispot search bar" width="760">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/results.png" alt="Lumispot results" width="540">
+  <img src="docs/screenshots/results.png" alt="Lumispot results" width="460">
 </p>
 
 ---
@@ -149,8 +149,6 @@ public GitHub API (can be disabled in the tray). Details in
 - [x] Size filters - `>10gb`, `video >100mb`
 - [x] In-app update notifications
 - [x] URL quick-open - type `youtube.com` and press Enter
-- [ ] Settings window (custom excludes, theme)
-- [ ] Path navigation - open `C:\some\path` directly
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
