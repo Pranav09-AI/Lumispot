@@ -13,7 +13,12 @@
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(64--bit)-0078D4?logo=windows&logoColor=white" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python">
   <img src="https://img.shields.io/badge/version-2.0.0-blue" alt="Version">
+  <img src="https://img.shields.io/github/downloads/Pranav09-AI/Lumispot/total" alt="Downloads">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
+</p>
+
+<p align="center">
+  <a href="#install">Download</a> · <a href="#features">Features</a> · <a href="#usage">Usage</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
@@ -22,6 +27,8 @@
 
 <p align="center">
   <img src="docs/screenshots/results.png" alt="Lumispot results" width="460">
+  <br>
+  <sub>Grouped results as you type — hover to select, click or hit the round button to open, <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy the path</sub>
 </p>
 
 ---
@@ -38,21 +45,25 @@ queries in **milliseconds**, entirely on your machine.
 
 ## Features
 
-- **Global hotkey** - <kbd>Alt</kbd>+<kbd>Space</kbd> opens Lumispot anywhere
-- **Whole-drive search** across files, folders and apps
-- **Fuzzy matching** - typos and initials still find results (`spotlgiht`, `telgram`, `sp`)
-- **Calculator** - type `2+2*3`, press Enter to copy the result
-- **URL quick-open** - type `youtube.com` or `localhost:3000`, press Enter to open it in your browser
-- **App aliases** - `chrome`, `vs code` find the apps you actually mean
-- **Mouse-friendly** - hover to select, click to open, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the selected path
-- **Size filters** - `>10gb`, `<1mb`, `video >100mb`; file sizes shown in results
-- **Mac-style grouped results** - Applications, Settings, Media, Documents, Folders
-- **Windows Settings pages** - type `display`, `bluetooth`, `wifi`… and jump straight there
-- **Microsoft Store / UWP apps** with their real icons, plus language badges for code files
-- **Live index** - new and deleted files update in real time (file system watcher)
-- **System tray app** - starts with Windows, single instance, always warm
-- **Update check** - notifies you when a new release is out (can be turned off)
-- **System clutter excluded** - `C:\Windows`, `AppData`, hidden/system files
+| Feature | What you get |
+|---|---|
+| **Global hotkey** | <kbd>Alt</kbd>+<kbd>Space</kbd> opens Lumispot anywhere |
+| **Whole-drive search** | files, folders and apps across every fixed drive |
+| **Fuzzy matching** | typos and initials still find results (`spotlgiht`, `telgram`, `sp`) |
+| **Calculator** | type `2+2*3`, press Enter to copy the result |
+| **URL quick-open** | type `youtube.com` or `localhost:3000`, Enter opens it in your browser |
+| **App aliases** | `chrome`, `vs code` find the apps you actually mean |
+| **Mouse-friendly** | hover to select, click to open, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the path |
+| **Size filters** | `>10gb`, `<1mb`, `video >100mb` - file sizes shown in results |
+| **Grouped results** | Applications · Settings · Media · Documents · Folders |
+| **Settings pages** | type `display`, `bluetooth`, `wifi`… and jump straight there |
+| **Store apps** | Microsoft Store / UWP apps with real icons, plus code language badges |
+| **Live index** | new and deleted files appear in real time (file watcher) |
+| **Tray app** | starts with Windows, single instance, always warm |
+| **Update check** | notified when a new release is out (can be turned off) |
+| **Clutter excluded** | `C:\Windows`, `AppData` and hidden/system files are skipped |
+
+---
 
 ## Install
 
@@ -89,6 +100,11 @@ python -m venv .venv
 
 Right-click the tray icon for **Start with Windows**, **Show all file types** and **Check for updates**.
 
+> [!TIP]
+> The round button at the right end of the bar opens the selected result - same as Enter.
+
+---
+
 ## Build the .exe
 
 ```powershell
@@ -99,6 +115,8 @@ Right-click the tray icon for **Start with Windows**, **Show all file types** an
 The app lands in `dist\Lumispot\Lumispot.exe` (keep the whole folder together).
 For a single portable file, add `--onefile`. Use `--clean` for release builds -
 an incremental build can drop the SSL libraries the update check needs.
+
+---
 
 ## How it works
 
